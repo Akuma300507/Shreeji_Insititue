@@ -147,7 +147,12 @@ export default function CourseDetail() {
                 <span className="font-semibold text-text-heading">{val}</span>
               </div>
             ))}
-            <Button as={Link} to="/register" variant="primary" className="w-full">
+            <Button
+              as={Link}
+              to={`/register/computer?course=${course.slug}`}
+              variant="primary"
+              className="w-full"
+            >
               Register Now
             </Button>
             <Button as="a" href="#" variant="outline" className="w-full">

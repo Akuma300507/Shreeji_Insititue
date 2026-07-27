@@ -8,6 +8,7 @@ const links = [
   { label: "Home", to: "/" },
   { label: "About", to: "/about" },
   { label: "Courses", to: "/courses" },
+  { label: "Commerce Classes", to: "/commerce-classes" },
   { label: "Gallery", to: "/gallery" },
   { label: "Contact", to: "/contact" },
 ];
@@ -38,7 +39,7 @@ export default function Navbar() {
         </Link>
 
         {/* Links */}
-        <ul className="hidden md:flex items-center gap-10">
+        <ul className="hidden md:flex items-center gap-6 lg:gap-8">
           {links.map((link) => {
             const active =
               link.to === "/" ? pathname === "/" : pathname.startsWith(link.to);
@@ -64,9 +65,17 @@ export default function Navbar() {
           })}
         </ul>
 
-        <Button as={Link} to="/register" variant="primary" size="sm">
-          Book Meeting
-        </Button>
+        <div className="flex items-center gap-3">
+          <Link
+            to="/login"
+            className="hidden lg:block text-[14px] font-medium text-text-body hover:text-primary-red"
+          >
+            Commerce Classes Login
+          </Link>
+          <Button as={Link} to="/register" variant="primary" size="sm">
+            Book Meeting
+          </Button>
+        </div>
       </nav>
     </motion.header>
   );

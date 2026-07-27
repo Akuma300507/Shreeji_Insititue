@@ -78,4 +78,16 @@ export const images = {
     "Pooja Nair": shot("shreeji-alumni-pooja", 300, 300),
     "Vivaan Gupta": shot("shreeji-alumni-vivaan", 300, 300),
   },
+
+  commerceFaculty: {
+    "Bhavesh Trivedi": shot("shreeji-comm-bhavesh", 300, 300),
+    "Falguni Joshi": shot("shreeji-comm-falguni", 300, 300),
+    "Mitesh Solanki": shot("shreeji-comm-mitesh", 300, 300),
+  },
+
+  toppers: {
+    "Student Name 1": shot("shreeji-topper-1", 300, 300),
+    "Student Name 2": shot("shreeji-topper-2", 300, 300),
+    "Student Name 3": shot("shreeji-topper-3", 300, 300),
+  },
 };

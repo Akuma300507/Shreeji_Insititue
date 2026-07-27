@@ -8,9 +8,15 @@ https://www.figma.com/design/Me6WpR2ucCTU7ploC7bXPV
 - `/about` — About Us
 - `/courses` — Courses (8 courses)
 - `/courses/:slug` — Course Detail (dynamic, works for all 8 courses)
-- `/register` — Registration form + success screen
+- `/commerce-classes` — 11th/12th Commerce coaching (batches, toppers, faculty)
+- `/register` — registration chooser (Computer Courses vs Commerce Classes)
+- `/register/computer` — Computer Courses registration form (course pre-fills from `?course=slug`)
+- `/register/commerce` — Commerce Classes registration form (batch pre-fills from `?batch=id`)
 - `/gallery` — Gallery with masonry grid + category filters
 - `/contact` — Contact form + info + success state
+- `/login` — Student/Teacher portal login (see "Student/Teacher Portal" section below)
+- `/student/*` — Student dashboard (protected)
+- `/teacher/*` — Teacher dashboard (protected)
 
 ## Setup
 
@@ -31,22 +37,32 @@ npm run build
 ```
 src/
   components/
-    Navbar.jsx       # shared nav with logo, active link highlighting
-    Footer.jsx        # shared footer
-    Button.jsx        # variant-based button (primary/outline/white/ghostOnRed)
-    CourseCard.jsx     # course grid card
+    Navbar.jsx, Footer.jsx, Button.jsx, CourseCard.jsx
+    AlumniWall.jsx, WhatsAppFloat.jsx, ErrorBoundary.jsx, ProtectedRoute.jsx
+    Reveal.jsx, Stagger.jsx, AnimatedCounter.jsx, PageTransition.jsx  # animation helpers
+    dashboard/
+      DashboardLayout.jsx   # sidebar shell shared by student + teacher portals
+      StatCard.jsx, ProgressCircle.jsx, ProgressBar.jsx, AttendanceCalendar.jsx
+  context/
+    AuthContext.jsx          # local login/session (see Portal section below)
+  services/
+    localDataService.js      # ALL portal data reads/writes live here (no backend)
   pages/
-    Home.jsx
-    About.jsx
-    Courses.jsx
-    CourseDetail.jsx   # dynamic route, reads course by slug from data/courses.js
-    Registration.jsx
-    Gallery.jsx
-    Contact.jsx
+    Home.jsx, About.jsx, Courses.jsx, CourseDetail.jsx, CommerceClasses.jsx,
+    RegistrationChooser.jsx, RegistrationComputer.jsx, RegistrationCommerce.jsx,
+    Gallery.jsx, Contact.jsx
+    auth/
+      Login.jsx, PortalRedirect.jsx
+    student/
+      StudentDashboardHome.jsx, StudentTimetable.jsx, StudentAnnouncements.jsx,
+      StudentResults.jsx, StudentAttendance.jsx, StudentFiles.jsx, StudentProfile.jsx
+    teacher/
+      TeacherDashboardHome.jsx, TeacherStudents.jsx, TeacherAttendance.jsx,
+      TeacherMarks.jsx, TeacherTimetable.jsx, TeacherAnnouncements.jsx, TeacherFiles.jsx
   data/
-    courses.js         # all 8 courses, benefits, faqs, reviews — edit here to update content
+    courses.js, commerce.js, alumni.js, images.js   # edit these to change site content
   App.jsx              # React Router routes
-  main.jsx             # entry point
+  main.jsx             # entry point (wraps app in ErrorBoundary + AuthProvider)
   index.css            # Tailwind directives
 ```
 
@@ -91,6 +107,65 @@ All animation logic lives in `src/components/Reveal.jsx`, `Stagger.jsx`,
   own image path (e.g. `/images/hero.jpg` after adding it to a `public/images/` folder) or
   your own hosted URL. Every page/component imports from this file, so you only edit images
   in one spot.
+
+## Student/Teacher Portal — How It Works (No Backend Required)
+
+The Student and Teacher Portal runs entirely in the browser using `localStorage` —
+there's **no Firebase, no server, and no setup needed**. Just `npm install` and
+`npm run dev`, then go to `/login`.
+
+### Demo accounts (built in automatically on first run)
+
+| Role    | Email                  | Password     |
+|---------|-------------------------|--------------|
+| Student | student@shreeji.com     | student123   |
+| Teacher | teacher@shreeji.com     | teacher123   |
+
+The Login page has "Fill Student Login" / "Fill Teacher Login" buttons that
+auto-fill these for quick testing. Demo data (a sample student, timetable,
+announcements, test results, and attendance) is seeded automatically the first
+time the app runs in a browser.
+
+### How teachers add real students
+
+Log in as the teacher demo account → **Students** → **+ Add Student**. Fill in
+their details, and optionally set a **Login Email + Password** right there in
+the same form — this creates their portal login instantly, no external setup
+step required. They can then log in immediately with those credentials.
+
+### Important limitations — please read
+
+This is a **local-only, browser-based data store**, meant for demos, previews,
+and single-device use:
+
+- **Data lives only in the browser it was created in.** It does NOT sync across
+  devices — a teacher's laptop and a student's phone are separate, isolated
+  copies. Attendance marked by a teacher will only show for a student logged in
+  on the *same browser*.
+- **Clearing site data/cache wipes everything.** There's no cloud backup.
+- **Not secure.** Passwords are stored in plain text in `localStorage`. Anyone
+  with access to that browser's dev tools can read them. Do not use this for
+  real student data in production — see below.
+- **Uploaded files** are stored as base64 text inside `localStorage`, which has
+  a small size cap (typically 5-10MB total per browser). Fine for a couple of
+  small PDFs; not real file hosting.
+
+### Moving to a real backend later
+
+Every page in the portal calls functions from **one file**:
+`src/services/localDataService.js`. When you're ready for a real multi-device,
+secure system, replace the internals of that file with calls to a real backend
+(Firebase, Supabase, a custom API, etc.) — the function names and shapes
+(`getAllStudents`, `watchAnnouncements`, `addResult`, etc.) can stay the same,
+so no page needs to change.
+
+## Commerce Classes
+
+`/commerce-classes` — a new dedicated page for the 11th/12th GSEB commerce coaching side
+of the institute (separate from the computer courses). Batch cards, board result stats,
+topper highlights, and subject faculty all live in `src/data/commerce.js` — the topper
+names/marks in there are **illustrative placeholders**; replace them with your institute's
+real results whenever ready.
 
 ## Notes
 

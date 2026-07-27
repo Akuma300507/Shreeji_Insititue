@@ -1,0 +1,222 @@
+import React, { useEffect, useState } from "react";
+import {
+  watchAllStudents,
+  getAllResults,
+  addResult,
+  updateResult,
+  deleteResult,
+  gradeFor,
+} from "../../services/localDataService.js";
+import Button from "../../components/Button.jsx";
+
+const emptyForm = { studentId: "", subject: "", marksObtained: "", totalMarks: "100", testDate: "" };
+
+export default function TeacherMarks() {
+  const [students, setStudents] = useState([]);
+  const [results, setResults] = useState([]);
+  const [form, setForm] = useState(emptyForm);
+  const [editingId, setEditingId] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => watchAllStudents(setStudents), []);
+
+  const refreshResults = () => getAllResults().then(setResults);
+  useEffect(() => {
+    refreshResults();
+  }, []);
+
+  const studentName = (id) => students.find((s) => s.id === id)?.name || "Unknown";
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      if (editingId) {
+        await updateResult(editingId, form);
+      } else {
+        await addResult(form);
+      }
+      setForm(emptyForm);
+      setEditingId(null);
+      refreshResults();
+    } catch (err) {
+      alert("Failed to save: " + err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const startEdit = (r) => {
+    setForm({
+      studentId: r.studentId,
+      subject: r.subject,
+      marksObtained: r.marksObtained,
+      totalMarks: r.totalMarks,
+      testDate: r.testDate,
+    });
+    setEditingId(r.id);
+  };
+
+  const handleDelete = async (id) => {
+    if (!confirm("Delete this result?")) return;
+    await deleteResult(id);
+    refreshResults();
+  };
+
+  return (
+    <div className="flex flex-col gap-8">
+      <div>
+        <h1 className="font-heading font-bold text-2xl text-text-heading">Marks Management</h1>
+        <p className="text-text-muted mt-1">
+          Add a test result — students see it in their dashboard immediately.
+        </p>
+      </div>
+
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-4"
+      >
+        <h2 className="font-heading font-semibold text-lg">
+          {editingId ? "Edit Result" : "Add Test Result"}
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-text-heading">Student</span>
+            <select
+              value={form.studentId}
+              onChange={(e) => setForm({ ...form, studentId: e.target.value })}
+              required
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
+            >
+              <option value="">Select student...</option>
+              {students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.class})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-text-heading">Subject</span>
+            <input
+              value={form.subject}
+              onChange={(e) => setForm({ ...form, subject: e.target.value })}
+              required
+              placeholder="e.g. Accounts"
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-text-heading">Marks Obtained</span>
+            <input
+              type="number"
+              value={form.marksObtained}
+              onChange={(e) => setForm({ ...form, marksObtained: e.target.value })}
+              required
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-text-heading">Total Marks</span>
+            <input
+              type="number"
+              value={form.totalMarks}
+              onChange={(e) => setForm({ ...form, totalMarks: e.target.value })}
+              required
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 sm:col-span-2">
+            <span className="text-[13px] font-medium text-text-heading">Test Date</span>
+            <input
+              type="date"
+              value={form.testDate}
+              onChange={(e) => setForm({ ...form, testDate: e.target.value })}
+              required
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm max-w-xs"
+            />
+          </label>
+        </div>
+        {form.marksObtained && form.totalMarks && (
+          <p className="text-sm text-text-muted">
+            Grade preview:{" "}
+            <span className="font-semibold text-text-heading">
+              {gradeFor(Number(form.marksObtained), Number(form.totalMarks))}
+            </span>
+          </p>
+        )}
+        <div className="flex gap-3">
+          <Button type="submit" variant="primary" disabled={saving}>
+            {saving ? "Saving..." : editingId ? "Update Result" : "Add Result"}
+          </Button>
+          {editingId && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setForm(emptyForm);
+                setEditingId(null);
+              }}
+            >
+              Cancel Edit
+            </Button>
+          )}
+        </div>
+      </form>
+
+      <div className="bg-white rounded-lg shadow-card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="bg-surface-soft text-left">
+                <th className="px-5 py-3.5 font-semibold text-text-heading">Student</th>
+                <th className="px-5 py-3.5 font-semibold text-text-heading">Subject</th>
+                <th className="px-5 py-3.5 font-semibold text-text-heading">Marks</th>
+                <th className="px-5 py-3.5 font-semibold text-text-heading">Grade</th>
+                <th className="px-5 py-3.5 font-semibold text-text-heading">Date</th>
+                <th className="px-5 py-3.5 font-semibold text-text-heading text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {results.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-5 py-8 text-center text-text-muted">
+                    No results added yet.
+                  </td>
+                </tr>
+              ) : (
+                results.map((r) => (
+                  <tr key={r.id} className="border-t border-surface-border">
+                    <td className="px-5 py-3.5 font-medium text-text-heading">
+                      {studentName(r.studentId)}
+                    </td>
+                    <td className="px-5 py-3.5 text-text-body">{r.subject}</td>
+                    <td className="px-5 py-3.5 text-text-body">
+                      {r.marksObtained}/{r.totalMarks}
+                    </td>
+                    <td className="px-5 py-3.5 font-semibold text-text-heading">{r.grade}</td>
+                    <td className="px-5 py-3.5 text-text-muted">{r.testDate}</td>
+                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                      <button
+                        onClick={() => startEdit(r)}
+                        className="text-primary-red font-medium hover:underline mr-4"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => handleDelete(r.id)}
+                        className="text-text-muted font-medium hover:underline"
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

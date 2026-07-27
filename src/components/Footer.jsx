@@ -26,8 +26,10 @@ export default function Footer() {
               ["Home", "/"],
               ["About Us", "/about"],
               ["Courses", "/courses"],
+              ["Commerce Classes", "/commerce-classes"],
               ["Gallery", "/gallery"],
               ["Contact", "/contact"],
+              ["Commerce Classes Login", "/login"],
             ].map(([label, to]) => (
               <Link key={to} to={to} className="text-sm text-white/65 hover:text-white">
                 {label}
