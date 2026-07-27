@@ -8,6 +8,8 @@ import {
   gradeFor,
 } from "../../services/localDataService.js";
 import Button from "../../components/Button.jsx";
+import ClassBatchSelect from "../../components/dashboard/ClassBatchSelect.jsx";
+import { filterByClassBatch } from "../../data/commerce.js";
 
 const emptyForm = { studentId: "", subject: "", marksObtained: "", totalMarks: "100", testDate: "" };
 
@@ -17,6 +19,8 @@ export default function TeacherMarks() {
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [filterClass, setFilterClass] = useState("all");
+  const [filterBatch, setFilterBatch] = useState("all");
 
   useEffect(() => watchAllStudents(setStudents), []);
 
@@ -26,6 +30,12 @@ export default function TeacherMarks() {
   }, []);
 
   const studentName = (id) => students.find((s) => s.id === id)?.name || "Unknown";
+
+  // Class -> Batch selection narrows down which students appear in the
+  // "Student" dropdown and which results show in the table below.
+  const visibleStudents = filterByClassBatch(students, filterClass, filterBatch);
+  const visibleStudentIds = new Set(visibleStudents.map((s) => s.id));
+  const visibleResults = results.filter((r) => visibleStudentIds.has(r.studentId));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -72,6 +82,20 @@ export default function TeacherMarks() {
         </p>
       </div>
 
+      <div className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-3">
+        <h2 className="font-heading font-semibold text-lg">Filter by Class &amp; Batch</h2>
+        <ClassBatchSelect
+          students={students}
+          classValue={filterClass}
+          batchValue={filterBatch}
+          onClassChange={setFilterClass}
+          onBatchChange={setFilterBatch}
+        />
+        <p className="text-xs text-text-muted">
+          Narrows the student list below and the "Student" dropdown to this class/batch.
+        </p>
+      </div>
+
       <form
         onSubmit={handleSubmit}
         className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-4"
@@ -89,9 +113,10 @@ export default function TeacherMarks() {
               className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
             >
               <option value="">Select student...</option>
-              {students.map((s) => (
+              {visibleStudents.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.class})
+                  {s.name} ({s.class}
+                  {s.section ? ` · Batch ${s.section}` : ""})
                 </option>
               ))}
             </select>
@@ -178,14 +203,14 @@ export default function TeacherMarks() {
               </tr>
             </thead>
             <tbody>
-              {results.length === 0 ? (
+              {visibleResults.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-5 py-8 text-center text-text-muted">
-                    No results added yet.
+                    No results for this class/batch yet.
                   </td>
                 </tr>
               ) : (
-                results.map((r) => (
+                visibleResults.map((r) => (
                   <tr key={r.id} className="border-t border-surface-border">
                     <td className="px-5 py-3.5 font-medium text-text-heading">
                       {studentName(r.studentId)}

@@ -25,6 +25,7 @@ export default function StudentResults() {
   const { user } = useAuth();
   const [student, setStudent] = useState(null);
   const [results, setResults] = useState([]);
+  const [subjectFilter, setSubjectFilter] = useState("all");
 
   useEffect(() => {
     if (!user) return;
@@ -36,7 +37,20 @@ export default function StudentResults() {
     return watchResultsForStudent(student.id, setResults);
   }, [student]);
 
-  const chartData = [...results]
+  const subjects = Array.from(new Set(results.map((r) => r.subject))).sort();
+
+  // `results` already comes back sorted newest-first — this is the student's
+  // full past test history, optionally narrowed down by subject.
+  const pastResults =
+    subjectFilter === "all" ? results : results.filter((r) => r.subject === subjectFilter);
+
+  const percentages = pastResults.map((r) => Math.round((r.marksObtained / r.totalMarks) * 100));
+  const averagePct = percentages.length
+    ? Math.round(percentages.reduce((a, b) => a + b, 0) / percentages.length)
+    : 0;
+  const bestPct = percentages.length ? Math.max(...percentages) : 0;
+
+  const chartData = [...pastResults]
     .sort((a, b) => new Date(a.testDate) - new Date(b.testDate))
     .map((r) => ({
       date: r.testDate,
@@ -46,10 +60,46 @@ export default function StudentResults() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-heading font-bold text-2xl text-text-heading">Test Results</h1>
-        <p className="text-text-muted mt-1">Track your performance across every test.</p>
+      <div className="flex items-center justify-between flex-wrap gap-4">
+        <div>
+          <h1 className="font-heading font-bold text-2xl text-text-heading">Test Results</h1>
+          <p className="text-text-muted mt-1">
+            Track your performance across every test — including all your past marks.
+          </p>
+        </div>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-medium text-text-heading">View past marks for</span>
+          <select
+            value={subjectFilter}
+            onChange={(e) => setSubjectFilter(e.target.value)}
+            className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[180px] focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+          >
+            <option value="all">All Subjects</option>
+            {subjects.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
+
+      {pastResults.length > 0 && (
+        <div className="grid grid-cols-3 gap-4">
+          <div className="bg-white rounded-lg shadow-card p-5">
+            <div className="text-xs text-text-muted mb-1">Tests Taken</div>
+            <div className="font-heading font-bold text-2xl text-text-heading">{pastResults.length}</div>
+          </div>
+          <div className="bg-white rounded-lg shadow-card p-5">
+            <div className="text-xs text-text-muted mb-1">Average Score</div>
+            <div className="font-heading font-bold text-2xl text-text-heading">{averagePct}%</div>
+          </div>
+          <div className="bg-white rounded-lg shadow-card p-5">
+            <div className="text-xs text-text-muted mb-1">Best Score</div>
+            <div className="font-heading font-bold text-2xl text-status-success">{bestPct}%</div>
+          </div>
+        </div>
+      )}
 
       <div className="bg-white rounded-lg shadow-card p-6">
         <h2 className="font-heading font-semibold text-lg mb-4">Performance Trend</h2>
@@ -96,14 +146,14 @@ export default function StudentResults() {
               </tr>
             </thead>
             <tbody>
-              {results.length === 0 ? (
+              {pastResults.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-5 py-8 text-center text-text-muted">
-                    No test results yet.
+                    No past test marks yet.
                   </td>
                 </tr>
               ) : (
-                results.map((r) => (
+                pastResults.map((r) => (
                   <tr key={r.id} className="border-t border-surface-border">
                     <td className="px-5 py-3.5 font-medium text-text-heading">{r.subject}</td>
                     <td className="px-5 py-3.5 text-text-body">

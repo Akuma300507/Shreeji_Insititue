@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { motion } from "framer-motion";
 import Button from "./Button.jsx";
 import logo from "../assets/logo.svg";
+import { useAuth } from "../context/AuthContext.jsx";
 
 const links = [
   { label: "Home", to: "/" },
@@ -15,6 +16,7 @@ const links = [
 
 export default function Navbar() {
   const { pathname } = useLocation();
+  const { user } = useAuth();
 
   return (
     <motion.header
@@ -27,7 +29,7 @@ export default function Navbar() {
         {/* Logo */}
         <Link to="/" className="flex items-center gap-2.5">
           <motion.img
-            src={logo}
+            src="Symbol.jpg"
             alt="Shreeji Institute logo"
             className="w-[38px] h-[38px] rounded-[11px]"
             whileHover={{ rotate: -8, scale: 1.06 }}
@@ -66,15 +68,30 @@ export default function Navbar() {
         </ul>
 
         <div className="flex items-center gap-3">
-          <Link
-            to="/login"
-            className="hidden lg:block text-[14px] font-medium text-text-body hover:text-primary-red"
-          >
-            Commerce Classes Login
-          </Link>
-          <Button as={Link} to="/register" variant="primary" size="sm">
-            Book Meeting
-          </Button>
+          {user ? (
+            // Logged-in users don't need "Book Meeting" or the login link —
+            // send them straight back to their portal instead.
+            <Button
+              as={Link}
+              to={user.role === "teacher" ? "/teacher" : "/student"}
+              variant="primary"
+              size="sm"
+            >
+              Go to Dashboard
+            </Button>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className="hidden lg:block text-[14px] font-medium text-text-body hover:text-primary-red"
+              >
+                Commerce Classes Login
+              </Link>
+              <Button as={Link} to="/register" variant="primary" size="sm">
+                Book Meeting
+              </Button>
+            </>
+          )}
         </div>
       </nav>
     </motion.header>

@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { watchAnnouncements } from "../../services/localDataService.js";
+import { useAuth } from "../../context/AuthContext.jsx";
+import {
+  getStudentByUid,
+  watchAnnouncements,
+  announcementAppliesToStudent,
+} from "../../services/localDataService.js";
 
 const categoryColors = {
   Holiday: "bg-status-success/10 text-status-success",
@@ -11,9 +16,20 @@ const categoryColors = {
 };
 
 export default function StudentAnnouncements() {
-  const [announcements, setAnnouncements] = useState([]);
+  const { user } = useAuth();
+  const [student, setStudent] = useState(null);
+  const [allAnnouncements, setAllAnnouncements] = useState([]);
 
-  useEffect(() => watchAnnouncements(setAnnouncements), []);
+  useEffect(() => {
+    if (!user) return;
+    getStudentByUid(user.id).then(setStudent);
+  }, [user]);
+
+  useEffect(() => watchAnnouncements(setAllAnnouncements), []);
+
+  // Only show announcements that are for everyone, or specifically targeted
+  // at this student's class/batch.
+  const announcements = allAnnouncements.filter((a) => announcementAppliesToStudent(a, student));
 
   return (
     <div className="flex flex-col gap-6">

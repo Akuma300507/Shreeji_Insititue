@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../../context/AuthContext.jsx";
-import { getStudentByUid, watchTimetable, WEEKDAYS } from "../../services/localDataService.js";
+import { getStudentByUid, watchTimetableForKeys, WEEKDAYS } from "../../services/localDataService.js";
+import { classBatchKey, getClassLabel } from "../../data/commerce.js";
 
 export default function StudentTimetable() {
   const { user } = useAuth();
@@ -14,7 +15,10 @@ export default function StudentTimetable() {
 
   useEffect(() => {
     if (!student?.batch) return;
-    return watchTimetable(student.batch, setTimetable);
+    // Merge the whole-class schedule with anything scheduled just for this
+    // student's specific batch.
+    const keys = [student.batch, classBatchKey(student.batch, student.section)];
+    return watchTimetableForKeys(keys, setTimetable);
   }, [student]);
 
   return (
@@ -22,7 +26,9 @@ export default function StudentTimetable() {
       <div>
         <h1 className="font-heading font-bold text-2xl text-text-heading">Weekly Timetable</h1>
         <p className="text-text-muted mt-1">
-          {student?.batch ? `Batch: ${student.batch}` : "Loading your batch..."}
+          {student?.batch
+            ? `${getClassLabel(student.batch)}${student.section ? ` · Batch ${student.section}` : ""}`
+            : "Loading your batch..."}
         </p>
       </div>
 

@@ -322,6 +322,25 @@ export function saveTimetableDay(batch, day, entries) {
   return Promise.resolve();
 }
 
+// Merges timetable entries across several storage keys (e.g. the whole-class
+// key "12th-commerce" and a batch-specific key "12th-commerce::A") into one
+// combined weekly view. Used by the student portal so a student sees both
+// their class-wide schedule and anything scheduled just for their batch.
+export function watchTimetableForKeys(keys, callback) {
+  const cleanKeys = Array.from(new Set((keys || []).filter(Boolean)));
+  return watchCollection("timetable", (all) => {
+    const merged = { days: Object.fromEntries(WEEKDAYS.map((d) => [d, []])) };
+    cleanKeys.forEach((key) => {
+      const t = all.find((t) => t.batch === key);
+      if (!t) return;
+      WEEKDAYS.forEach((d) => {
+        merged.days[d] = [...merged.days[d], ...(t.days?.[d] || [])];
+      });
+    });
+    callback(merged);
+  });
+}
+
 /* ---------------- ANNOUNCEMENTS ---------------- */
 
 export function watchAnnouncements(callback) {
@@ -330,9 +349,21 @@ export function watchAnnouncements(callback) {
   });
 }
 
-export function addAnnouncement({ title, message, category, date }) {
+// targetClass / targetBatch are optional — leave them blank ("") to publish
+// to every student. Set targetClass only to target a whole class (e.g. all of
+// 12th Commerce); set both to target one specific batch within that class.
+export function addAnnouncement({ title, message, category, date, targetClass = "", targetBatch = "" }) {
   const all = readAll("announcements");
-  all.push({ id: genId(), title, message, category, date, createdAt: Date.now() });
+  all.push({
+    id: genId(),
+    title,
+    message,
+    category,
+    date,
+    targetClass,
+    targetBatch,
+    createdAt: Date.now(),
+  });
   writeAll("announcements", all);
   return Promise.resolve();
 }
@@ -348,6 +379,16 @@ export function updateAnnouncement(id, data) {
 export function deleteAnnouncement(id) {
   writeAll("announcements", readAll("announcements").filter((a) => a.id !== id));
   return Promise.resolve();
+}
+
+// Whether a given announcement should be visible to a given student, based on
+// the announcement's (optional) class/batch targeting.
+export function announcementAppliesToStudent(announcement, student) {
+  if (!announcement.targetClass) return true; // untargeted = visible to everyone
+  if (!student) return false;
+  if (announcement.targetClass !== student.batch) return false;
+  if (!announcement.targetBatch) return true; // targeted to the whole class
+  return announcement.targetBatch === student.section;
 }
 
 /* ---------------- RESULTS / MARKS ---------------- */

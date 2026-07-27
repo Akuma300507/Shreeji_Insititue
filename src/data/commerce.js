@@ -41,3 +41,62 @@ export const toppers = [
   { name: "Student Name 2", percentage: "96.8%", batch: "12th Commerce, 2026" },
   { name: "Student Name 3", percentage: "95.2%", batch: "12th Commerce, 2026" },
 ];
+
+/* ------------------------------------------------------------------ */
+/* Class / Batch helpers                                              */
+/*                                                                     */
+/* A "class" is 11th-commerce / 12th-commerce (see commerceBatches    */
+/* above). A "batch" is the smaller group within a class — stored on  */
+/* each student record as `section` (e.g. "A", "B", "C"). These       */
+/* helpers are shared by the teacher portal (Students, Attendance,    */
+/* Marks, Timetable, Files, Announcements) so every section uses the  */
+/* same Class -> Batch selection pattern and the same sort order.     */
+/* ------------------------------------------------------------------ */
+
+export function getClassLabel(classId) {
+  return commerceBatches.find((b) => b.id === classId)?.name || classId || "Unassigned";
+}
+
+// Unique batch/section values that actually exist among students in a class.
+export function getSectionsForClass(students, classId) {
+  const set = new Set(
+    students.filter((s) => s.batch === classId && s.section).map((s) => s.section)
+  );
+  return Array.from(set).sort();
+}
+
+function classSortIndex(classId) {
+  const idx = commerceBatches.findIndex((b) => b.id === classId);
+  return idx === -1 ? commerceBatches.length : idx;
+}
+
+// Sorts students by class (11th before 12th), then batch/section (A, B, C...),
+// then name — used by Student Management so the list reads class-wise, batch-wise.
+export function sortStudentsByClassAndBatch(students) {
+  return [...students].sort((a, b) => {
+    const byClass = classSortIndex(a.batch) - classSortIndex(b.batch);
+    if (byClass !== 0) return byClass;
+    const sa = a.section || "";
+    const sb = b.section || "";
+    if (sa !== sb) return sa.localeCompare(sb);
+    return (a.name || "").localeCompare(b.name || "");
+  });
+}
+
+// Filters a student list down to a chosen class ("all" = every class) and
+// batch/section ("all" = every batch within that class).
+export function filterByClassBatch(students, classValue, batchValue) {
+  return students.filter((s) => {
+    const matchesClass = !classValue || classValue === "all" || s.batch === classValue;
+    const matchesBatch = !batchValue || batchValue === "all" || s.section === batchValue;
+    return matchesClass && matchesBatch;
+  });
+}
+
+// Builds the storage key used for batch-scoped content (timetable entries,
+// uploaded files, targeted announcements). A plain classId means "the whole
+// class"; classId + section means "just that batch".
+export function classBatchKey(classId, section) {
+  if (!classId || classId === "all") return "";
+  return section && section !== "all" ? `${classId}::${section}` : classId;
+}

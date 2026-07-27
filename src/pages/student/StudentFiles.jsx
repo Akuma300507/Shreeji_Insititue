@@ -1,10 +1,32 @@
 import React, { useEffect, useState } from "react";
-import { watchFiles } from "../../services/localDataService.js";
+import { useAuth } from "../../context/AuthContext.jsx";
+import { getStudentByUid, watchFiles } from "../../services/localDataService.js";
+import { classBatchKey, getClassLabel } from "../../data/commerce.js";
+
+function fileScopeLabel(batchKey) {
+  if (!batchKey || batchKey === "general") return "General (All Batches)";
+  const [classId, section] = batchKey.split("::");
+  return section ? `${getClassLabel(classId)} · Batch ${section}` : `${getClassLabel(classId)} (whole class)`;
+}
 
 export default function StudentFiles() {
-  const [files, setFiles] = useState([]);
+  const { user } = useAuth();
+  const [student, setStudent] = useState(null);
+  const [allFiles, setAllFiles] = useState([]);
 
-  useEffect(() => watchFiles(setFiles), []);
+  useEffect(() => {
+    if (!user) return;
+    getStudentByUid(user.id).then(setStudent);
+  }, [user]);
+
+  useEffect(() => watchFiles(setAllFiles), []);
+
+  // Only show files that were uploaded generally, to this student's whole
+  // class, or to this student's specific batch within that class.
+  const applicableKeys = new Set(
+    ["general", student?.batch, classBatchKey(student?.batch, student?.section)].filter(Boolean)
+  );
+  const files = allFiles.filter((f) => applicableKeys.has(f.batch));
 
   return (
     <div className="flex flex-col gap-6">
@@ -25,7 +47,7 @@ export default function StudentFiles() {
                 <span className="text-xl">📄</span>
                 <div>
                   <div className="font-medium text-text-heading text-sm">{f.title}</div>
-                  <div className="text-xs text-text-muted">{f.batch}</div>
+                  <div className="text-xs text-text-muted">{fileScopeLabel(f.batch)}</div>
                 </div>
               </div>
               <a

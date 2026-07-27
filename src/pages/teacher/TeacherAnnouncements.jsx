@@ -4,19 +4,37 @@ import {
   addAnnouncement,
   updateAnnouncement,
   deleteAnnouncement,
+  watchAllStudents,
 } from "../../services/localDataService.js";
+import { commerceBatches, getClassLabel, getSectionsForClass } from "../../data/commerce.js";
 import Button from "../../components/Button.jsx";
 
 const categories = ["Holiday", "Exam", "Test", "Event", "Circular"];
-const emptyForm = { title: "", message: "", category: "Circular", date: "" };
+const emptyForm = {
+  title: "",
+  message: "",
+  category: "Circular",
+  date: "",
+  targetClass: "",
+  targetBatch: "",
+};
+
+function audienceLabel(a) {
+  if (!a.targetClass) return "All Students";
+  return a.targetBatch
+    ? `${getClassLabel(a.targetClass)} · Batch ${a.targetBatch}`
+    : `${getClassLabel(a.targetClass)} (whole class)`;
+}
 
 export default function TeacherAnnouncements() {
   const [announcements, setAnnouncements] = useState([]);
+  const [students, setStudents] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => watchAnnouncements(setAnnouncements), []);
+  useEffect(() => watchAllStudents(setStudents), []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -37,7 +55,14 @@ export default function TeacherAnnouncements() {
   };
 
   const startEdit = (a) => {
-    setForm({ title: a.title, message: a.message, category: a.category, date: a.date });
+    setForm({
+      title: a.title,
+      message: a.message,
+      category: a.category,
+      date: a.date,
+      targetClass: a.targetClass || "",
+      targetBatch: a.targetBatch || "",
+    });
     setEditingId(a.id);
   };
 
@@ -109,6 +134,44 @@ export default function TeacherAnnouncements() {
             className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
           />
         </label>
+
+        <div className="h-px bg-surface-border my-1" />
+        <span className="text-[13px] font-semibold text-text-heading">
+          Audience (optional — leave as "All Students" to publish to everyone)
+        </span>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-text-heading">Class</span>
+            <select
+              value={form.targetClass}
+              onChange={(e) => setForm({ ...form, targetClass: e.target.value, targetBatch: "" })}
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
+            >
+              <option value="">All Students</option>
+              {commerceBatches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-text-heading">Batch</span>
+            <select
+              value={form.targetBatch}
+              onChange={(e) => setForm({ ...form, targetBatch: e.target.value })}
+              disabled={!form.targetClass}
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <option value="">Whole Class</option>
+              {getSectionsForClass(students, form.targetClass).map((s) => (
+                <option key={s} value={s}>
+                  Batch {s}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <div className="flex gap-3">
           <Button type="submit" variant="primary" disabled={saving}>
             {saving ? "Publishing..." : editingId ? "Update" : "Publish"}
@@ -132,9 +195,14 @@ export default function TeacherAnnouncements() {
         {announcements.map((a) => (
           <div key={a.id} className="bg-white rounded-lg shadow-card p-5 flex flex-col gap-1.5">
             <div className="flex items-center justify-between flex-wrap gap-2">
-              <span className="bg-primary-lightred text-primary-red text-xs font-semibold rounded-pill px-3 py-1">
-                {a.category}
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="bg-primary-lightred text-primary-red text-xs font-semibold rounded-pill px-3 py-1">
+                  {a.category}
+                </span>
+                <span className="bg-surface-soft text-text-muted text-xs font-medium rounded-pill px-3 py-1">
+                  {audienceLabel(a)}
+                </span>
+              </div>
               <div className="flex gap-4 text-sm">
                 <button
                   onClick={() => startEdit(a)}

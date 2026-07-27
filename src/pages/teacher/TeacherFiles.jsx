@@ -1,18 +1,27 @@
 import React, { useEffect, useRef, useState } from "react";
-import { watchFiles, uploadFile, deleteFile } from "../../services/localDataService.js";
-import { commerceBatches } from "../../data/commerce.js";
+import { watchAllStudents, watchFiles, uploadFile, deleteFile } from "../../services/localDataService.js";
+import { commerceBatches, classBatchKey, getClassLabel, getSectionsForClass } from "../../data/commerce.js";
 import Button from "../../components/Button.jsx";
 
-const BATCH_OPTIONS = [...commerceBatches.map((b) => ({ id: b.id, name: b.name })), { id: "general", name: "General (All Batches)" }];
+function fileScopeLabel(batchKey) {
+  if (!batchKey || batchKey === "general") return "General (All Batches)";
+  const [classId, section] = batchKey.split("::");
+  return section ? `${getClassLabel(classId)} · Batch ${section}` : `${getClassLabel(classId)} (whole class)`;
+}
 
 export default function TeacherFiles() {
+  const [students, setStudents] = useState([]);
   const [files, setFiles] = useState([]);
-  const [batch, setBatch] = useState("general");
+  const [audience, setAudience] = useState("general"); // "general" | class id
+  const [section, setSection] = useState("all"); // "all" = whole class, or a specific batch
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState("");
   const fileInputRef = useRef(null);
 
+  useEffect(() => watchAllStudents(setStudents), []);
   useEffect(() => watchFiles(setFiles), []);
+
+  const batchKey = audience === "general" ? "general" : classBatchKey(audience, section) || audience;
 
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -20,7 +29,7 @@ export default function TeacherFiles() {
     setUploading(true);
     setProgress(`Uploading ${file.name}...`);
     try {
-      await uploadFile(file, { batch });
+      await uploadFile(file, { batch: batchKey });
       setProgress("Upload complete.");
     } catch (err) {
       setProgress("Upload failed: " + err.message);
@@ -50,19 +59,40 @@ export default function TeacherFiles() {
       <div className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-4">
         <div className="flex gap-4 flex-wrap items-end">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">Batch</span>
+            <span className="text-[13px] font-medium text-text-heading">Audience</span>
             <select
-              value={batch}
-              onChange={(e) => setBatch(e.target.value)}
-              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
+              value={audience}
+              onChange={(e) => {
+                setAudience(e.target.value);
+                setSection("all");
+              }}
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[180px]"
             >
-              {BATCH_OPTIONS.map((b) => (
+              <option value="general">General (All Batches)</option>
+              {commerceBatches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>
               ))}
             </select>
           </label>
+          {audience !== "general" && (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[13px] font-medium text-text-heading">Batch</span>
+              <select
+                value={section}
+                onChange={(e) => setSection(e.target.value)}
+                className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[170px]"
+              >
+                <option value="all">All Batches in this Class</option>
+                {getSectionsForClass(students, audience).map((s) => (
+                  <option key={s} value={s}>
+                    Batch {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="flex flex-col gap-1.5">
             <span className="text-[13px] font-medium text-text-heading">File</span>
             <input
@@ -75,6 +105,9 @@ export default function TeacherFiles() {
             />
           </label>
         </div>
+        <p className="text-xs text-text-muted">
+          This upload will be visible to: <span className="font-medium text-text-heading">{fileScopeLabel(batchKey)}</span>
+        </p>
         {progress && <p className="text-sm text-text-muted">{progress}</p>}
       </div>
 
@@ -88,7 +121,7 @@ export default function TeacherFiles() {
                 <span className="text-xl">📄</span>
                 <div>
                   <div className="font-medium text-text-heading text-sm">{f.title}</div>
-                  <div className="text-xs text-text-muted">{f.batch}</div>
+                  <div className="text-xs text-text-muted">{fileScopeLabel(f.batch)}</div>
                 </div>
               </div>
               <div className="flex gap-4">

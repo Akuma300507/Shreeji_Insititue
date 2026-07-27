@@ -5,16 +5,18 @@ import StatCard from "../../components/dashboard/StatCard.jsx";
 import {
   getStudentByUid,
   watchAnnouncements,
-  watchTimetable,
+  watchTimetableForKeys,
   watchAttendanceForStudent,
   summarizeAttendance,
+  announcementAppliesToStudent,
   WEEKDAYS,
 } from "../../services/localDataService.js";
+import { classBatchKey, getClassLabel } from "../../data/commerce.js";
 
 export default function StudentDashboardHome() {
   const { user, profile } = useAuth();
   const [student, setStudent] = useState(null);
-  const [announcements, setAnnouncements] = useState([]);
+  const [allAnnouncements, setAllAnnouncements] = useState([]);
   const [todayClasses, setTodayClasses] = useState([]);
   const [attendancePct, setAttendancePct] = useState(0);
 
@@ -24,13 +26,16 @@ export default function StudentDashboardHome() {
   }, [user]);
 
   useEffect(() => {
-    const unsub = watchAnnouncements(setAnnouncements);
+    const unsub = watchAnnouncements(setAllAnnouncements);
     return unsub;
   }, []);
 
+  const announcements = allAnnouncements.filter((a) => announcementAppliesToStudent(a, student));
+
   useEffect(() => {
     if (!student?.batch) return;
-    const unsub = watchTimetable(student.batch, (data) => {
+    const keys = [student.batch, classBatchKey(student.batch, student.section)];
+    const unsub = watchTimetableForKeys(keys, (data) => {
       const todayName = WEEKDAYS[new Date().getDay() - 1] || WEEKDAYS[0];
       setTodayClasses(data.days?.[todayName] || []);
     });
@@ -75,8 +80,12 @@ export default function StudentDashboardHome() {
         <StatCard icon="📢" label="Announcements" value={announcements.length} />
         <StatCard
           icon="🎯"
-          label="Batch"
-          value={student?.batch ? student.batch.replace("-", " ") : "—"}
+          label="Class / Batch"
+          value={
+            student?.batch
+              ? `${getClassLabel(student.batch)}${student.section ? ` · ${student.section}` : ""}`
+              : "—"
+          }
         />
       </div>
 

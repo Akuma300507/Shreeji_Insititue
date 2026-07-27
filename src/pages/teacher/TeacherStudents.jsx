@@ -7,7 +7,7 @@ import {
   deleteStudent,
   upsertUser,
 } from "../../services/localDataService.js";
-import { commerceBatches } from "../../data/commerce.js";
+import { commerceBatches, sortStudentsByClassAndBatch } from "../../data/commerce.js";
 import Button from "../../components/Button.jsx";
 
 const emptyForm = {
@@ -33,11 +33,20 @@ export default function TeacherStudents() {
 
   useEffect(() => watchAllStudents(setStudents), []);
 
-  const filtered = students.filter((s) =>
-    `${s.name} ${s.rollNumber} ${s.class} ${s.batch}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
+  const filtered = sortStudentsByClassAndBatch(
+    students.filter((s) =>
+      `${s.name} ${s.rollNumber} ${s.class} ${s.batch}`
+        .toLowerCase()
+        .includes(search.toLowerCase())
+    )
   );
+
+  // A little group header ("12th Commerce · Batch A") whenever the class or
+  // batch changes as we walk down the class-wise, batch-wise sorted list.
+  const groupLabel = (s) =>
+    `${commerceBatches.find((b) => b.id === s.batch)?.name || s.batch || "Unassigned Class"}${
+      s.section ? ` · Batch ${s.section}` : ""
+    }`;
 
   const openAdd = () => {
     setForm(emptyForm);
@@ -135,32 +144,47 @@ export default function TeacherStudents() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((s) => (
-                  <tr key={s.id} className="border-t border-surface-border">
-                    <td className="px-5 py-3.5 font-medium text-text-heading">{s.name}</td>
-                    <td className="px-5 py-3.5 text-text-body">{s.rollNumber}</td>
-                    <td className="px-5 py-3.5 text-text-body">{s.class}</td>
-                    <td className="px-5 py-3.5 text-text-body">
-                      {commerceBatches.find((b) => b.id === s.batch)?.name || s.batch}
-                      {s.section ? ` · Section ${s.section}` : ""}
-                    </td>
-                    <td className="px-5 py-3.5 text-text-body">{s.mobile}</td>
-                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                      <button
-                        onClick={() => openEdit(s)}
-                        className="text-primary-red font-medium hover:underline mr-4"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => handleDelete(s.id)}
-                        className="text-text-muted font-medium hover:underline"
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                filtered.map((s, i) => {
+                  const showGroupHeader = i === 0 || groupLabel(s) !== groupLabel(filtered[i - 1]);
+                  return (
+                    <React.Fragment key={s.id}>
+                      {showGroupHeader && (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="px-5 py-2 bg-primary-lightred/40 text-primary-red text-xs font-semibold uppercase tracking-wide"
+                          >
+                            {groupLabel(s)}
+                          </td>
+                        </tr>
+                      )}
+                      <tr className="border-t border-surface-border">
+                        <td className="px-5 py-3.5 font-medium text-text-heading">{s.name}</td>
+                        <td className="px-5 py-3.5 text-text-body">{s.rollNumber}</td>
+                        <td className="px-5 py-3.5 text-text-body">{s.class}</td>
+                        <td className="px-5 py-3.5 text-text-body">
+                          {commerceBatches.find((b) => b.id === s.batch)?.name || s.batch}
+                          {s.section ? ` · Batch ${s.section}` : ""}
+                        </td>
+                        <td className="px-5 py-3.5 text-text-body">{s.mobile}</td>
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          <button
+                            onClick={() => openEdit(s)}
+                            className="text-primary-red font-medium hover:underline mr-4"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => handleDelete(s.id)}
+                            className="text-text-muted font-medium hover:underline"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    </React.Fragment>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -228,17 +252,17 @@ export default function TeacherStudents() {
                 </label>
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[13px] font-medium text-text-heading">
-                    Section (optional)
+                    Batch (optional)
                   </span>
                   <select
                     value={form.section || ""}
                     onChange={(e) => setForm({ ...form, section: e.target.value })}
                     className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
                   >
-                    <option value="">No section</option>
-                    <option value="A">Section A</option>
-                    <option value="B">Section B</option>
-                    <option value="C">Section C</option>
+                    <option value="">No batch</option>
+                    <option value="A">Batch A</option>
+                    <option value="B">Batch B</option>
+                    <option value="C">Batch C</option>
                   </select>
                 </label>
               </div>

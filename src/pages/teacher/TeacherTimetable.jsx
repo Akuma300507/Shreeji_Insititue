@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { watchTimetable, saveTimetableDay, WEEKDAYS } from "../../services/localDataService.js";
-import { commerceBatches } from "../../data/commerce.js";
+import { watchAllStudents, watchTimetable, saveTimetableDay, WEEKDAYS } from "../../services/localDataService.js";
+import { commerceBatches, classBatchKey } from "../../data/commerce.js";
+import ClassBatchSelect from "../../components/dashboard/ClassBatchSelect.jsx";
 import Button from "../../components/Button.jsx";
 
 const BATCHES = commerceBatches.map((b) => b.id);
 
 export default function TeacherTimetable() {
-  const [batch, setBatch] = useState(BATCHES[0]);
+  const [students, setStudents] = useState([]);
+  const [klass, setKlass] = useState(BATCHES[0]);
+  const [section, setSection] = useState("all"); // "all" = whole class, or a specific batch
   const [timetable, setTimetable] = useState({ days: {} });
   const [day, setDay] = useState("Monday");
   const [entries, setEntries] = useState([]);
@@ -14,7 +17,12 @@ export default function TeacherTimetable() {
   const [newSubject, setNewSubject] = useState("");
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => watchTimetable(batch, setTimetable), [batch]);
+  // The storage key: plain class id for "whole class", or "class::batch" for
+  // a specific batch's own schedule.
+  const storageKey = classBatchKey(klass, section) || klass;
+
+  useEffect(() => watchAllStudents(setStudents), []);
+  useEffect(() => watchTimetable(storageKey, setTimetable), [storageKey]);
 
   useEffect(() => {
     setEntries(timetable.days?.[day] || []);
@@ -34,8 +42,10 @@ export default function TeacherTimetable() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      await saveTimetableDay(batch, day, entries);
-      alert(`Timetable saved for ${day} (${batch})`);
+      await saveTimetableDay(storageKey, day, entries);
+      const scopeLabel =
+        section !== "all" ? `${klass} · Batch ${section}` : `${klass} (whole class)`;
+      alert(`Timetable saved for ${day} (${scopeLabel})`);
     } catch (err) {
       alert("Failed to save: " + err.message);
     } finally {
@@ -50,26 +60,20 @@ export default function TeacherTimetable() {
           Timetable Management
         </h1>
         <p className="text-text-muted mt-1">
-          Changes appear instantly in the student portal for the selected batch.
+          Changes appear instantly in the student portal for the selected class/batch.
         </p>
       </div>
 
       <div className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-5">
-        <div className="flex gap-4 flex-wrap">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">Batch</span>
-            <select
-              value={batch}
-              onChange={(e) => setBatch(e.target.value)}
-              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
-            >
-              {commerceBatches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="flex gap-4 flex-wrap items-end">
+          <ClassBatchSelect
+            students={students}
+            classValue={klass}
+            batchValue={section}
+            onClassChange={setKlass}
+            onBatchChange={setSection}
+            allowAllClasses={false}
+          />
           <label className="flex flex-col gap-1.5">
             <span className="text-[13px] font-medium text-text-heading">Day</span>
             <select
@@ -85,6 +89,11 @@ export default function TeacherTimetable() {
             </select>
           </label>
         </div>
+        <p className="text-xs text-text-muted -mt-2">
+          {section !== "all"
+            ? `Editing the schedule for Batch ${section} only.`
+            : "Editing the whole class's schedule (all batches see this)."}
+        </p>
 
         <div className="flex flex-col gap-2">
           {entries.length === 0 ? (

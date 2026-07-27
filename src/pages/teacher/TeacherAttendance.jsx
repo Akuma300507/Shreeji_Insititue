@@ -5,7 +5,8 @@ import {
   getAttendanceForStudent,
   summarizeAttendance,
 } from "../../services/localDataService.js";
-import { commerceBatches } from "../../data/commerce.js";
+import { commerceBatches, filterByClassBatch } from "../../data/commerce.js";
+import ClassBatchSelect from "../../components/dashboard/ClassBatchSelect.jsx";
 import Button from "../../components/Button.jsx";
 
 function today() {
@@ -21,7 +22,8 @@ export default function TeacherAttendance() {
   const [saving, setSaving] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [summary, setSummary] = useState(null);
-  const [activeBatch, setActiveBatch] = useState("all"); // "all" | batch id
+  const [activeClass, setActiveClass] = useState("all"); // "all" | class id (11th/12th)
+  const [activeBatch, setActiveBatch] = useState("all"); // "all" | batch/section within the class
   const [search, setSearch] = useState("");
 
   useEffect(() => watchAllStudents(setStudents), []);
@@ -30,25 +32,19 @@ export default function TeacherAttendance() {
     setStatusMap((prev) => ({ ...prev, [studentId]: status }));
   };
 
-  // Batches present in the actual student list, so tabs only show real data
-  const batchTabs = useMemo(() => {
-    const ids = Array.from(new Set(students.map((s) => s.batch).filter(Boolean)));
-    return ids.map((id) => ({ id, name: batchName(id), count: students.filter((s) => s.batch === id).length }));
-  }, [students]);
-
   const filteredStudents = useMemo(() => {
-    return students.filter((s) => {
-      const matchesBatch = activeBatch === "all" || s.batch === activeBatch;
-      const matchesSearch = `${s.name} ${s.rollNumber}`.toLowerCase().includes(search.toLowerCase());
-      return matchesBatch && matchesSearch;
-    });
-  }, [students, activeBatch, search]);
+    const byClassBatch = filterByClassBatch(students, activeClass, activeBatch);
+    return byClassBatch.filter((s) =>
+      `${s.name} ${s.rollNumber}`.toLowerCase().includes(search.toLowerCase())
+    );
+  }, [students, activeClass, activeBatch, search]);
 
-  // Group the filtered list by class/section for easier visual sorting
+  // Group the filtered list by class/batch for easier visual sorting and
+  // per-group "mark all" actions.
   const grouped = useMemo(() => {
     const groups = {};
     for (const s of filteredStudents) {
-      const key = s.section ? `${s.class || batchName(s.batch)} · Section ${s.section}` : s.class || batchName(s.batch);
+      const key = s.section ? `${s.class || batchName(s.batch)} · Batch ${s.section}` : s.class || batchName(s.batch);
       if (!groups[key]) groups[key] = [];
       groups[key].push(s);
     }
@@ -123,31 +119,18 @@ export default function TeacherAttendance() {
           </Button>
         </div>
 
-        {/* Batch tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-surface-border pb-4">
-          <button
-            onClick={() => setActiveBatch("all")}
-            className={`px-4 py-2 rounded-pill text-sm font-medium ${
-              activeBatch === "all"
-                ? "bg-primary-red text-white"
-                : "bg-surface-soft text-text-body hover:bg-surface-border"
-            }`}
-          >
-            All Batches ({students.length})
-          </button>
-          {batchTabs.map((b) => (
-            <button
-              key={b.id}
-              onClick={() => setActiveBatch(b.id)}
-              className={`px-4 py-2 rounded-pill text-sm font-medium ${
-                activeBatch === b.id
-                  ? "bg-primary-red text-white"
-                  : "bg-surface-soft text-text-body hover:bg-surface-border"
-              }`}
-            >
-              {b.name} ({b.count})
-            </button>
-          ))}
+        {/* Class -> Batch selection */}
+        <div className="border-b border-surface-border pb-5">
+          <ClassBatchSelect
+            students={students}
+            classValue={activeClass}
+            batchValue={activeBatch}
+            onClassChange={setActiveClass}
+            onBatchChange={setActiveBatch}
+          />
+          <p className="text-xs text-text-muted mt-2">
+            Showing {filteredStudents.length} student{filteredStudents.length !== 1 ? "s" : ""}
+          </p>
         </div>
 
         {/* Search */}
