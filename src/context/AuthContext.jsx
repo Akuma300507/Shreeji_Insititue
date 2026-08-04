@@ -32,7 +32,13 @@ export function AuthProvider({ children }) {
       setError("Incorrect email or password.");
       return false;
     }
-    const sessionUser = { id: found.id, email: found.email, name: found.name, role: found.role };
+    const sessionUser = {
+      id: found.id,
+      email: found.email,
+      name: found.name,
+      role: found.role,
+      institute: found.institute,
+    };
     setSession(sessionUser);
     setUser(sessionUser);
     setProfile(sessionUser);

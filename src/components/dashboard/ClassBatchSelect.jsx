@@ -1,10 +1,10 @@
 import React from "react";
-import { commerceBatches, getSectionsForClass } from "../../data/commerce.js";
+import { getAllGroups, getGroupsForInstitute, getSectionsForClass } from "../../data/commerce.js";
 
-// Two dependent dropdowns: pick a Class (11th / 12th Commerce), then a Batch
-// (the sections/batches that exist within that class). Used across the
-// teacher portal — Students, Attendance, Marks, Timetable, Files, and
-// Announcements — so batch-wise filtering works the same way everywhere.
+// Two dependent dropdowns: pick a Class/Course, then a Batch (the
+// sections/batches that exist within it). Used across the teacher portal —
+// Students, Attendance, Marks, Timetable, Files, Announcements, Fees — for
+// both the Commerce Institute (classes) and Computer Institute (courses).
 export default function ClassBatchSelect({
   students = [],
   classValue,
@@ -15,10 +15,14 @@ export default function ClassBatchSelect({
   allowAllBatches = true,
   classLabel = "Class",
   batchLabel = "Batch",
+  allOptionLabel, // e.g. "All Classes" or "All Courses" — defaults based on classLabel
+  institute, // optional: "commerce" | "computer" — narrows the Class dropdown to just that institute's groups
   className = "",
 }) {
   const hasClass = classValue && classValue !== "all";
   const sections = hasClass ? getSectionsForClass(students, classValue) : [];
+  const groups = institute ? getGroupsForInstitute(institute) : getAllGroups();
+  const allLabel = allOptionLabel || `All ${classLabel}es`;
 
   return (
     <div className={`flex gap-4 flex-wrap ${className}`}>
@@ -32,12 +36,31 @@ export default function ClassBatchSelect({
           }}
           className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[180px] focus:outline-none focus:ring-2 focus:ring-primary-red/30"
         >
-          {allowAllClasses && <option value="all">All Classes (11th &amp; 12th)</option>}
-          {commerceBatches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
+          {allowAllClasses && <option value="all">{allLabel}</option>}
+          {institute ? (
+            groups.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))
+          ) : (
+            <>
+              <optgroup label="Commerce Institute">
+                {groups.filter((g) => g.institute === "commerce").map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Computer Institute">
+                {groups.filter((g) => g.institute === "computer").map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </optgroup>
+            </>
+          )}
         </select>
       </label>
 

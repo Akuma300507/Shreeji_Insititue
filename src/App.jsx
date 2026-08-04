@@ -15,6 +15,8 @@ import Contact from "./pages/Contact.jsx";
 import WhatsAppFloat from "./components/WhatsAppFloat.jsx";
 
 import Login from "./pages/auth/Login.jsx";
+import InstitutePicker from "./pages/auth/InstitutePicker.jsx";
+import StaffLogin from "./pages/auth/StaffLogin.jsx";
 import PortalRedirect from "./pages/auth/PortalRedirect.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import DashboardLayout from "./components/dashboard/DashboardLayout.jsx";
@@ -26,6 +28,8 @@ import StudentResults from "./pages/student/StudentResults.jsx";
 import StudentAttendance from "./pages/student/StudentAttendance.jsx";
 import StudentProfile from "./pages/student/StudentProfile.jsx";
 import StudentFiles from "./pages/student/StudentFiles.jsx";
+import StudentFees from "./pages/student/StudentFees.jsx";
+import StudentCourse from "./pages/student/StudentCourse.jsx";
 
 import TeacherDashboardHome from "./pages/teacher/TeacherDashboardHome.jsx";
 import TeacherStudents from "./pages/teacher/TeacherStudents.jsx";
@@ -34,10 +38,12 @@ import TeacherMarks from "./pages/teacher/TeacherMarks.jsx";
 import TeacherTimetable from "./pages/teacher/TeacherTimetable.jsx";
 import TeacherAnnouncements from "./pages/teacher/TeacherAnnouncements.jsx";
 import TeacherFiles from "./pages/teacher/TeacherFiles.jsx";
+import TeacherFees from "./pages/teacher/TeacherFees.jsx";
+import StaffActivityLog from "./pages/teacher/StaffActivityLog.jsx";
 
 export default function App() {
   const location = useLocation();
-  const inPortal = location.pathname.startsWith("/student") || location.pathname.startsWith("/teacher");
+  const inPortal = location.pathname.startsWith("/student") || location.pathname.startsWith("/staff");
 
   return (
     <>
@@ -56,7 +62,9 @@ export default function App() {
           <Route path="/contact" element={<Contact />} />
 
           {/* Auth */}
-          <Route path="/login" element={<Login />} />
+          <Route path="/login" element={<InstitutePicker />} />
+          <Route path="/login/:institute" element={<Login />} />
+          <Route path="/staff/login" element={<StaffLogin />} />
           <Route path="/portal-redirect" element={<PortalRedirect />} />
 
           {/* Student portal */}
@@ -74,15 +82,17 @@ export default function App() {
             <Route path="results" element={<StudentResults />} />
             <Route path="attendance" element={<StudentAttendance />} />
             <Route path="files" element={<StudentFiles />} />
+            <Route path="fees" element={<StudentFees />} />
+            <Route path="course" element={<StudentCourse />} />
             <Route path="profile" element={<StudentProfile />} />
           </Route>
 
-          {/* Teacher portal */}
+          {/* Staff portal — one common portal for staff at either institute */}
           <Route
-            path="/teacher"
+            path="/staff"
             element={
-              <ProtectedRoute role="teacher">
-                <DashboardLayout role="teacher" />
+              <ProtectedRoute role="staff">
+                <DashboardLayout role="staff" />
               </ProtectedRoute>
             }
           >
@@ -93,6 +103,8 @@ export default function App() {
             <Route path="timetable" element={<TeacherTimetable />} />
             <Route path="announcements" element={<TeacherAnnouncements />} />
             <Route path="files" element={<TeacherFiles />} />
+            <Route path="fees" element={<TeacherFees />} />
+            <Route path="activity" element={<StaffActivityLog />} />
           </Route>
         </Routes>
       </AnimatePresence>

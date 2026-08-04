@@ -2,32 +2,53 @@ import React, { useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { getInstituteLabel } from "../../data/commerce.js";
 import logo from "../../assets/logo.svg";
 
-const studentNav = [
+const studentNavBase = [
   { label: "Dashboard", to: "/student", icon: "🏠", end: true },
+];
+const studentNavCommon = [
   { label: "Timetable", to: "/student/timetable", icon: "🗓️" },
   { label: "Announcements", to: "/student/announcements", icon: "📢" },
   { label: "Test Results", to: "/student/results", icon: "📊" },
   { label: "Attendance", to: "/student/attendance", icon: "✅" },
   { label: "Notes & Files", to: "/student/files", icon: "📁" },
+  { label: "Fees", to: "/student/fees", icon: "💳" },
   { label: "Profile", to: "/student/profile", icon: "👤" },
 ];
+const studentNavCourse = { label: "My Course", to: "/student/course", icon: "🎓" };
 
-const teacherNav = [
-  { label: "Dashboard", to: "/teacher", icon: "🏠", end: true },
-  { label: "Students", to: "/teacher/students", icon: "🎓" },
-  { label: "Attendance", to: "/teacher/attendance", icon: "✅" },
-  { label: "Marks", to: "/teacher/marks", icon: "📊" },
-  { label: "Timetable", to: "/teacher/timetable", icon: "🗓️" },
-  { label: "Announcements", to: "/teacher/announcements", icon: "📢" },
-  { label: "Files", to: "/teacher/files", icon: "📁" },
+const staffNav = [
+  { label: "Dashboard", to: "/staff", icon: "🏠", end: true },
+  { label: "Students", to: "/staff/students", icon: "🎓" },
+  { label: "Attendance", to: "/staff/attendance", icon: "✅" },
+  { label: "Marks", to: "/staff/marks", icon: "📊" },
+  { label: "Timetable", to: "/staff/timetable", icon: "🗓️" },
+  { label: "Announcements", to: "/staff/announcements", icon: "📢" },
+  { label: "Files", to: "/staff/files", icon: "📁" },
+  { label: "Fees", to: "/staff/fees", icon: "💳" },
+  { label: "Activity Log", to: "/staff/activity", icon: "📝" },
 ];
 
 export default function DashboardLayout({ role }) {
   const { profile, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const nav = role === "teacher" ? teacherNav : studentNav;
+
+  // "My Course" only makes sense for Computer Institute students; every other
+  // nav item is shared across both institutes. Staff get one common nav too —
+  // the pages inside adapt to the signed-in staff member's own institute.
+  const nav =
+    role === "staff"
+      ? staffNav
+      : profile?.institute === "computer"
+      ? [...studentNavBase, studentNavCourse, ...studentNavCommon]
+      : [...studentNavBase, ...studentNavCommon];
+
+  const portalLabel =
+    role === "staff"
+      ? `Staff Portal — ${getInstituteLabel(profile?.institute)}`
+      : `${getInstituteLabel(profile?.institute)} Portal`;
 
   return (
     <div className="min-h-screen flex bg-surface-soft">
@@ -38,7 +59,7 @@ export default function DashboardLayout({ role }) {
             <img src={logo} alt="Shreeji Institute" className="w-8 h-8 rounded-[9px]" />
             <span className="font-heading font-semibold text-text-heading">Shreeji Institute</span>
           </div>
-          <span className="text-xs text-text-muted">Commerce Classes Portal</span>
+          <span className="text-xs text-text-muted">{portalLabel}</span>
         </Link>
         <nav className="flex-1 flex flex-col gap-1 px-3 py-5">
           {nav.map((item) => (

@@ -6,8 +6,10 @@ import {
   updateStudent,
   deleteStudent,
   upsertUser,
+  logActivity,
 } from "../../services/localDataService.js";
-import { commerceBatches, sortStudentsByClassAndBatch } from "../../data/commerce.js";
+import { getAllGroups, getInstituteForGroup, getClassLabel, sortStudentsByClassAndBatch } from "../../data/commerce.js";
+import { useAuth } from "../../context/AuthContext.jsx";
 import Button from "../../components/Button.jsx";
 
 const emptyForm = {
@@ -24,6 +26,7 @@ const emptyForm = {
 };
 
 export default function TeacherStudents() {
+  const { profile } = useAuth();
   const [students, setStudents] = useState([]);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -44,9 +47,7 @@ export default function TeacherStudents() {
   // A little group header ("12th Commerce · Batch A") whenever the class or
   // batch changes as we walk down the class-wise, batch-wise sorted list.
   const groupLabel = (s) =>
-    `${commerceBatches.find((b) => b.id === s.batch)?.name || s.batch || "Unassigned Class"}${
-      s.section ? ` · Batch ${s.section}` : ""
-    }`;
+    `${getClassLabel(s.batch) || "Unassigned Class"}${s.section ? ` · Batch ${s.section}` : ""}`;
 
   const openAdd = () => {
     setForm(emptyForm);
@@ -79,16 +80,29 @@ export default function TeacherStudents() {
           password: form.loginPassword || undefined, // keep existing password if blank on edit
           role: "student",
           name: form.name,
+          institute: getInstituteForGroup(form.batch) || undefined,
         });
       }
 
       const { loginPassword, ...studentData } = form;
-      const payload = { ...studentData, uid };
+      const payload = { ...studentData, uid, institute: getInstituteForGroup(form.batch) || form.institute };
 
       if (editingId) {
         await updateStudent(editingId, payload);
+        logActivity({
+          staffId: profile?.id,
+          staffName: profile?.name,
+          institute: profile?.institute,
+          message: `updated student record for "${form.name}"`,
+        });
       } else {
         await addStudent(payload);
+        logActivity({
+          staffId: profile?.id,
+          staffName: profile?.name,
+          institute: profile?.institute,
+          message: `added a new student "${form.name}"`,
+        });
       }
       setShowForm(false);
     } catch (err) {
@@ -100,7 +114,14 @@ export default function TeacherStudents() {
 
   const handleDelete = async (id) => {
     if (!confirm("Delete this student record? This cannot be undone.")) return;
+    const s = students.find((st) => st.id === id);
     await deleteStudent(id);
+    logActivity({
+      staffId: profile?.id,
+      staffName: profile?.name,
+      institute: profile?.institute,
+      message: `deleted student record for "${s?.name || "a student"}"`,
+    });
   };
 
   return (
@@ -163,7 +184,7 @@ export default function TeacherStudents() {
                         <td className="px-5 py-3.5 text-text-body">{s.rollNumber}</td>
                         <td className="px-5 py-3.5 text-text-body">{s.class}</td>
                         <td className="px-5 py-3.5 text-text-body">
-                          {commerceBatches.find((b) => b.id === s.batch)?.name || s.batch}
+                          {getClassLabel(s.batch)}
                           {s.section ? ` · Batch ${s.section}` : ""}
                         </td>
                         <td className="px-5 py-3.5 text-text-body">{s.mobile}</td>
@@ -228,26 +249,39 @@ export default function TeacherStudents() {
 
               <div className="grid grid-cols-2 gap-4">
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[13px] font-medium text-text-heading">Batch</span>
+                  <span className="text-[13px] font-medium text-text-heading">Class / Course</span>
                   <select
                     value={form.batch || ""}
                     onChange={(e) => {
-                      const selectedBatch = commerceBatches.find((b) => b.id === e.target.value);
+                      const selected = getAllGroups().find((g) => g.id === e.target.value);
                       setForm({
                         ...form,
                         batch: e.target.value,
-                        class: selectedBatch ? selectedBatch.name : form.class,
+                        class: selected ? selected.name : form.class,
                       });
                     }}
                     required
                     className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
                   >
-                    <option value="">Select batch</option>
-                    {commerceBatches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
+                    <option value="">Select class / course</option>
+                    <optgroup label="Commerce Institute">
+                      {getAllGroups()
+                        .filter((g) => g.institute === "commerce")
+                        .map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                    <optgroup label="Computer Institute">
+                      {getAllGroups()
+                        .filter((g) => g.institute === "computer")
+                        .map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                    </optgroup>
                   </select>
                 </label>
                 <label className="flex flex-col gap-1.5">

@@ -22,7 +22,7 @@ export default function TeacherDashboardHome() {
         transition={{ duration: 0.4 }}
       >
         <h1 className="font-heading font-bold text-2xl lg:text-3xl text-text-heading">
-          Welcome back, {profile?.name || "Teacher"} 👋
+          Welcome back, {profile?.name || "Staff"} 👋
         </h1>
         <p className="text-text-muted mt-1">Here's today's overview.</p>
       </motion.div>

@@ -1,22 +1,30 @@
 import React, { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate, useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../../components/Navbar.jsx";
 import Footer from "../../components/Footer.jsx";
 import Button from "../../components/Button.jsx";
 import PageTransition from "../../components/PageTransition.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { institutes } from "../../data/commerce.js";
 
 export default function Login() {
+  const { institute: instituteId } = useParams();
+  const institute = institutes.find((i) => i.id === instituteId);
   const { user, profile, loading, login, error } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  // Unknown/missing institute in the URL — send back to the picker.
+  if (!institute) {
+    return <Navigate to="/login" replace />;
+  }
+
   // Already logged in — send to the right portal
   if (!loading && user && profile) {
-    return <Navigate to={profile.role === "teacher" ? "/teacher" : "/student"} replace />;
+    return <Navigate to={profile.role === "staff" ? "/staff" : "/student"} replace />;
   }
 
   const handleSubmit = async (e) => {
@@ -27,14 +35,14 @@ export default function Login() {
     if (ok) navigate("/portal-redirect");
   };
 
-  const fillDemo = (role) => {
-    if (role === "student") {
-      setEmail("student@shreeji.com");
-      setPassword("student123");
-    } else {
-      setEmail("teacher@shreeji.com");
-      setPassword("teacher123");
-    }
+  const demoStudent =
+    institute.id === "computer"
+      ? { email: "student@shreeji-computer.com", password: "student123" }
+      : { email: "student@shreeji.com", password: "student123" };
+
+  const fillDemo = () => {
+    setEmail(demoStudent.email);
+    setPassword(demoStudent.password);
   };
 
   return (
@@ -51,11 +59,11 @@ export default function Login() {
           >
             <div className="text-center flex flex-col gap-2 mb-2">
               <span className="text-primary-red text-sm font-semibold tracking-wider">
-                COMMERCE CLASSES PORTAL
+                {institute.icon} {institute.name.toUpperCase()} PORTAL
               </span>
-              <h1 className="font-heading font-bold text-2xl text-text-heading">Sign In</h1>
+              <h1 className="font-heading font-bold text-2xl text-text-heading">Student Sign In</h1>
               <p className="text-text-muted text-sm">
-                For 11th & 12th Commerce students and teachers only.
+                For {institute.name} students only.
               </p>
             </div>
 
@@ -95,33 +103,29 @@ export default function Login() {
 
             <div className="bg-surface-soft rounded-md p-4 flex flex-col gap-2 text-center">
               <span className="text-xs font-semibold text-text-muted tracking-wide">
-                DEMO ACCOUNTS (for preview)
+                DEMO ACCOUNT (for preview)
               </span>
               <div className="flex gap-2 justify-center">
                 <button
                   type="button"
-                  onClick={() => fillDemo("student")}
+                  onClick={fillDemo}
                   className="text-xs font-medium text-primary-red border border-primary-red rounded-pill px-3 py-1.5 hover:bg-primary-lightred"
                 >
                   Fill Student Login
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("teacher")}
-                  className="text-xs font-medium text-primary-red border border-primary-red rounded-pill px-3 py-1.5 hover:bg-primary-lightred"
-                >
-                  Fill Teacher Login
                 </button>
               </div>
             </div>
 
             <p className="text-xs text-text-muted text-center leading-relaxed">
-              Enrolled in a Computer Course instead? This portal is only for Commerce
-              Classes — no login is needed for computer courses. Visit the{" "}
-              <a href="/courses" className="text-primary-red font-medium hover:underline">
-                Courses page
-              </a>{" "}
-              directly.
+              Wrong portal?{" "}
+              <Link to="/login" className="text-primary-red font-medium hover:underline">
+                Choose a different institute
+              </Link>
+              . Staff member?{" "}
+              <Link to="/staff/login" className="text-primary-red font-medium hover:underline">
+                Sign in here
+              </Link>
+              .
             </p>
           </motion.form>
         </section>

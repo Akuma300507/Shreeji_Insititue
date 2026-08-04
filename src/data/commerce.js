@@ -1,3 +1,5 @@
+import { courses } from "./courses.js";
+
 export const commerceBatches = [
   {
     id: "11th-commerce",
@@ -53,11 +55,64 @@ export const toppers = [
 /* same Class -> Batch selection pattern and the same sort order.     */
 /* ------------------------------------------------------------------ */
 
-export function getClassLabel(classId) {
-  return commerceBatches.find((b) => b.id === classId)?.name || classId || "Unassigned";
+/* ------------------------------------------------------------------ */
+/* Class / Batch / Institute helpers                                  */
+/*                                                                     */
+/* The portal has two institutes sharing the same underlying student  */
+/* model. A "group" is whatever a student is enrolled in — a class    */
+/* (11th/12th Commerce) at the Commerce Institute, or a course (Web    */
+/* Development, Python, etc.) at the Computer Institute — and is       */
+/* stored on the student record as `batch`. A "batch" within a group   */
+/* is the smaller cohort — stored as `section` (e.g. "A", "Morning").  */
+/* These helpers are shared by the teacher portal (Students,           */
+/* Attendance, Marks, Timetable, Files, Announcements, Fees) so every   */
+/* section uses the same Group -> Batch selection pattern and sort     */
+/* order, for either institute.                                        */
+/* ------------------------------------------------------------------ */
+
+export const institutes = [
+  {
+    id: "commerce",
+    name: "Commerce Institute",
+    tagline: "11th & 12th Commerce (GSEB) Classes",
+    icon: "📚",
+  },
+  {
+    id: "computer",
+    name: "Computer Institute",
+    tagline: "Computer Courses & Certifications",
+    icon: "💻",
+  },
+];
+
+export function getInstituteLabel(id) {
+  return institutes.find((i) => i.id === id)?.name || "Shreeji Institute";
 }
 
-// Unique batch/section values that actually exist among students in a class.
+// Every selectable "group" a student can belong to, across both institutes —
+// commerce classes plus computer courses — each tagged with its institute.
+export function getAllGroups() {
+  const commerceGroups = commerceBatches.map((b) => ({ id: b.id, name: b.name, institute: "commerce" }));
+  const courseGroups = courses.map((c) => ({ id: c.slug, name: c.name, institute: "computer" }));
+  return [...commerceGroups, ...courseGroups];
+}
+
+// Only the groups belonging to one institute — used to populate the "Class"
+// (commerce) or "Course" (computer) dropdown once an institute is known.
+export function getGroupsForInstitute(instituteId) {
+  return getAllGroups().filter((g) => g.institute === instituteId);
+}
+
+// Which institute a group id (class id or course slug) belongs to.
+export function getInstituteForGroup(groupId) {
+  return getAllGroups().find((g) => g.id === groupId)?.institute || null;
+}
+
+export function getClassLabel(classId) {
+  return getAllGroups().find((g) => g.id === classId)?.name || classId || "Unassigned";
+}
+
+// Unique batch/section values that actually exist among students in a group.
 export function getSectionsForClass(students, classId) {
   const set = new Set(
     students.filter((s) => s.batch === classId && s.section).map((s) => s.section)
@@ -66,12 +121,12 @@ export function getSectionsForClass(students, classId) {
 }
 
 function classSortIndex(classId) {
-  const idx = commerceBatches.findIndex((b) => b.id === classId);
-  return idx === -1 ? commerceBatches.length : idx;
+  const idx = getAllGroups().findIndex((g) => g.id === classId);
+  return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
 }
 
-// Sorts students by class (11th before 12th), then batch/section (A, B, C...),
-// then name — used by Student Management so the list reads class-wise, batch-wise.
+// Sorts students by group (class/course), then batch/section (A, B, C...),
+// then name — used by Student Management so the list reads group-wise, batch-wise.
 export function sortStudentsByClassAndBatch(students) {
   return [...students].sort((a, b) => {
     const byClass = classSortIndex(a.batch) - classSortIndex(b.batch);
@@ -83,8 +138,8 @@ export function sortStudentsByClassAndBatch(students) {
   });
 }
 
-// Filters a student list down to a chosen class ("all" = every class) and
-// batch/section ("all" = every batch within that class).
+// Filters a student list down to a chosen group ("all" = every group) and
+// batch/section ("all" = every batch within that group).
 export function filterByClassBatch(students, classValue, batchValue) {
   return students.filter((s) => {
     const matchesClass = !classValue || classValue === "all" || s.batch === classValue;
@@ -94,8 +149,8 @@ export function filterByClassBatch(students, classValue, batchValue) {
 }
 
 // Builds the storage key used for batch-scoped content (timetable entries,
-// uploaded files, targeted announcements). A plain classId means "the whole
-// class"; classId + section means "just that batch".
+// uploaded files, targeted announcements). A plain groupId means "the whole
+// class/course"; groupId + section means "just that batch".
 export function classBatchKey(classId, section) {
   if (!classId || classId === "all") return "";
   return section && section !== "all" ? `${classId}::${section}` : classId;

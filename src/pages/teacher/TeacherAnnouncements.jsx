@@ -5,8 +5,10 @@ import {
   updateAnnouncement,
   deleteAnnouncement,
   watchAllStudents,
+  logActivity,
 } from "../../services/localDataService.js";
-import { commerceBatches, getClassLabel, getSectionsForClass } from "../../data/commerce.js";
+import { getAllGroups, getClassLabel, getSectionsForClass } from "../../data/commerce.js";
+import { useAuth } from "../../context/AuthContext.jsx";
 import Button from "../../components/Button.jsx";
 
 const categories = ["Holiday", "Exam", "Test", "Event", "Circular"];
@@ -27,6 +29,7 @@ function audienceLabel(a) {
 }
 
 export default function TeacherAnnouncements() {
+  const { profile } = useAuth();
   const [announcements, setAnnouncements] = useState([]);
   const [students, setStudents] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -42,8 +45,20 @@ export default function TeacherAnnouncements() {
     try {
       if (editingId) {
         await updateAnnouncement(editingId, form);
+        logActivity({
+          staffId: profile?.id,
+          staffName: profile?.name,
+          institute: profile?.institute,
+          message: `updated the announcement "${form.title}"`,
+        });
       } else {
         await addAnnouncement(form);
+        logActivity({
+          staffId: profile?.id,
+          staffName: profile?.name,
+          institute: profile?.institute,
+          message: `published a new announcement "${form.title}" for ${audienceLabel(form)}`,
+        });
       }
       setForm(emptyForm);
       setEditingId(null);
@@ -68,7 +83,14 @@ export default function TeacherAnnouncements() {
 
   const handleDelete = async (id) => {
     if (!confirm("Delete this announcement?")) return;
+    const a = announcements.find((an) => an.id === id);
     await deleteAnnouncement(id);
+    logActivity({
+      staffId: profile?.id,
+      staffName: profile?.name,
+      institute: profile?.institute,
+      message: `deleted the announcement "${a?.title || "an announcement"}"`,
+    });
   };
 
   return (
@@ -141,18 +163,31 @@ export default function TeacherAnnouncements() {
         </span>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">Class</span>
+            <span className="text-[13px] font-medium text-text-heading">Class / Course</span>
             <select
               value={form.targetClass}
               onChange={(e) => setForm({ ...form, targetClass: e.target.value, targetBatch: "" })}
               className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
             >
               <option value="">All Students</option>
-              {commerceBatches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
+              <optgroup label="Commerce Institute">
+                {getAllGroups()
+                  .filter((g) => g.institute === "commerce")
+                  .map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Computer Institute">
+                {getAllGroups()
+                  .filter((g) => g.institute === "computer")
+                  .map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+              </optgroup>
             </select>
           </label>
           <label className="flex flex-col gap-1.5">

@@ -2,8 +2,8 @@ import React from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 
-// Shown briefly right after login while we wait for the Firestore profile
-// (role: student/teacher) to load, then redirects to the right portal.
+// Shown briefly right after login while we wait for the profile (role:
+// student/staff) to load, then redirects to the right portal.
 export default function PortalRedirect() {
   const { user, profile, loading } = useAuth();
 
@@ -25,5 +25,5 @@ export default function PortalRedirect() {
     );
   }
 
-  return <Navigate to={profile.role === "teacher" ? "/teacher" : "/student"} replace />;
+  return <Navigate to={profile.role === "staff" ? "/staff" : "/student"} replace />;
 }

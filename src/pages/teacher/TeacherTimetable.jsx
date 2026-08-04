@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { watchAllStudents, watchTimetable, saveTimetableDay, WEEKDAYS } from "../../services/localDataService.js";
-import { commerceBatches, classBatchKey } from "../../data/commerce.js";
+import { watchAllStudents, watchTimetable, saveTimetableDay, logActivity, WEEKDAYS } from "../../services/localDataService.js";
+import { getAllGroups, classBatchKey, getClassLabel } from "../../data/commerce.js";
+import { useAuth } from "../../context/AuthContext.jsx";
 import ClassBatchSelect from "../../components/dashboard/ClassBatchSelect.jsx";
 import Button from "../../components/Button.jsx";
 
-const BATCHES = commerceBatches.map((b) => b.id);
+const GROUPS = getAllGroups().map((g) => g.id);
 
 export default function TeacherTimetable() {
+  const { profile } = useAuth();
   const [students, setStudents] = useState([]);
-  const [klass, setKlass] = useState(BATCHES[0]);
+  const [klass, setKlass] = useState(GROUPS[0]);
   const [section, setSection] = useState("all"); // "all" = whole class, or a specific batch
   const [timetable, setTimetable] = useState({ days: {} });
   const [day, setDay] = useState("Monday");
@@ -44,7 +46,13 @@ export default function TeacherTimetable() {
     try {
       await saveTimetableDay(storageKey, day, entries);
       const scopeLabel =
-        section !== "all" ? `${klass} · Batch ${section}` : `${klass} (whole class)`;
+        section !== "all" ? `${getClassLabel(klass)} · Batch ${section}` : `${getClassLabel(klass)} (whole class)`;
+      logActivity({
+        staffId: profile?.id,
+        staffName: profile?.name,
+        institute: profile?.institute,
+        message: `updated the ${day} timetable for ${scopeLabel}`,
+      });
       alert(`Timetable saved for ${day} (${scopeLabel})`);
     } catch (err) {
       alert("Failed to save: " + err.message);

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { watchAllStudents, watchFiles, uploadFile, deleteFile } from "../../services/localDataService.js";
-import { commerceBatches, classBatchKey, getClassLabel, getSectionsForClass } from "../../data/commerce.js";
+import { watchAllStudents, watchFiles, uploadFile, deleteFile, logActivity } from "../../services/localDataService.js";
+import { getAllGroups, classBatchKey, getClassLabel, getSectionsForClass } from "../../data/commerce.js";
+import { useAuth } from "../../context/AuthContext.jsx";
 import Button from "../../components/Button.jsx";
 
 function fileScopeLabel(batchKey) {
@@ -10,6 +11,7 @@ function fileScopeLabel(batchKey) {
 }
 
 export default function TeacherFiles() {
+  const { profile } = useAuth();
   const [students, setStudents] = useState([]);
   const [files, setFiles] = useState([]);
   const [audience, setAudience] = useState("general"); // "general" | class id
@@ -30,6 +32,12 @@ export default function TeacherFiles() {
     setProgress(`Uploading ${file.name}...`);
     try {
       await uploadFile(file, { batch: batchKey });
+      logActivity({
+        staffId: profile?.id,
+        staffName: profile?.name,
+        institute: profile?.institute,
+        message: `uploaded "${file.name}" for ${fileScopeLabel(batchKey)}`,
+      });
       setProgress("Upload complete.");
     } catch (err) {
       setProgress("Upload failed: " + err.message);
@@ -43,6 +51,12 @@ export default function TeacherFiles() {
   const handleDelete = async (f) => {
     if (!confirm(`Delete "${f.title}"?`)) return;
     await deleteFile(f);
+    logActivity({
+      staffId: profile?.id,
+      staffName: profile?.name,
+      institute: profile?.institute,
+      message: `deleted the file "${f.title}"`,
+    });
   };
 
   return (
@@ -69,11 +83,24 @@ export default function TeacherFiles() {
               className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[180px]"
             >
               <option value="general">General (All Batches)</option>
-              {commerceBatches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
+              <optgroup label="Commerce Institute">
+                {getAllGroups()
+                  .filter((g) => g.institute === "commerce")
+                  .map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Computer Institute">
+                {getAllGroups()
+                  .filter((g) => g.institute === "computer")
+                  .map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+              </optgroup>
             </select>
           </label>
           {audience !== "general" && (

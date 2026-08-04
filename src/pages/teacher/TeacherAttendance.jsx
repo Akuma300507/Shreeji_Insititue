@@ -4,8 +4,10 @@ import {
   setAttendance,
   getAttendanceForStudent,
   summarizeAttendance,
+  logActivity,
 } from "../../services/localDataService.js";
-import { commerceBatches, filterByClassBatch } from "../../data/commerce.js";
+import { getClassLabel, filterByClassBatch } from "../../data/commerce.js";
+import { useAuth } from "../../context/AuthContext.jsx";
 import ClassBatchSelect from "../../components/dashboard/ClassBatchSelect.jsx";
 import Button from "../../components/Button.jsx";
 
@@ -13,9 +15,10 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-const batchName = (id) => commerceBatches.find((b) => b.id === id)?.name || id || "Unassigned";
+const batchName = (id) => getClassLabel(id);
 
 export default function TeacherAttendance() {
+  const { profile } = useAuth();
   const [students, setStudents] = useState([]);
   const [date, setDate] = useState(today());
   const [statusMap, setStatusMap] = useState({}); // studentId -> "present"|"absent"
@@ -69,6 +72,12 @@ export default function TeacherAttendance() {
           setAttendance(studentId, date, status)
         )
       );
+      logActivity({
+        staffId: profile?.id,
+        staffName: profile?.name,
+        institute: profile?.institute,
+        message: `marked attendance for ${Object.keys(statusMap).length} student(s) on ${date}`,
+      });
       alert("Attendance saved for " + date);
     } catch (err) {
       alert("Failed to save: " + err.message);

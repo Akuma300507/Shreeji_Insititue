@@ -2,20 +2,32 @@ import React, { useEffect, useState } from "react";
 import {
   watchAllStudents,
   getAllResults,
+  getAllTestNames,
   addResult,
   updateResult,
   deleteResult,
   gradeFor,
+  logActivity,
 } from "../../services/localDataService.js";
+import { useAuth } from "../../context/AuthContext.jsx";
 import Button from "../../components/Button.jsx";
 import ClassBatchSelect from "../../components/dashboard/ClassBatchSelect.jsx";
 import { filterByClassBatch } from "../../data/commerce.js";
 
-const emptyForm = { studentId: "", subject: "", marksObtained: "", totalMarks: "100", testDate: "" };
+const emptyForm = {
+  studentId: "",
+  testName: "",
+  subject: "",
+  marksObtained: "",
+  totalMarks: "100",
+  testDate: "",
+};
 
 export default function TeacherMarks() {
+  const { profile } = useAuth();
   const [students, setStudents] = useState([]);
   const [results, setResults] = useState([]);
+  const [testNames, setTestNames] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -24,7 +36,10 @@ export default function TeacherMarks() {
 
   useEffect(() => watchAllStudents(setStudents), []);
 
-  const refreshResults = () => getAllResults().then(setResults);
+  const refreshResults = () => {
+    getAllResults().then(setResults);
+    getAllTestNames().then(setTestNames);
+  };
   useEffect(() => {
     refreshResults();
   }, []);
@@ -43,8 +58,20 @@ export default function TeacherMarks() {
     try {
       if (editingId) {
         await updateResult(editingId, form);
+        logActivity({
+          staffId: profile?.id,
+          staffName: profile?.name,
+          institute: profile?.institute,
+          message: `updated ${form.subject} marks for ${studentName(form.studentId)} (${form.testName || "test"})`,
+        });
       } else {
         await addResult(form);
+        logActivity({
+          staffId: profile?.id,
+          staffName: profile?.name,
+          institute: profile?.institute,
+          message: `added ${form.subject} marks for ${studentName(form.studentId)} (${form.testName || "test"})`,
+        });
       }
       setForm(emptyForm);
       setEditingId(null);
@@ -59,6 +86,7 @@ export default function TeacherMarks() {
   const startEdit = (r) => {
     setForm({
       studentId: r.studentId,
+      testName: r.testName || "",
       subject: r.subject,
       marksObtained: r.marksObtained,
       totalMarks: r.totalMarks,
@@ -69,7 +97,14 @@ export default function TeacherMarks() {
 
   const handleDelete = async (id) => {
     if (!confirm("Delete this result?")) return;
+    const r = results.find((res) => res.id === id);
     await deleteResult(id);
+    logActivity({
+      staffId: profile?.id,
+      staffName: profile?.name,
+      institute: profile?.institute,
+      message: `deleted ${r?.subject || "a"} result for ${studentName(r?.studentId)}`,
+    });
     refreshResults();
   };
 
@@ -104,6 +139,25 @@ export default function TeacherMarks() {
           {editingId ? "Edit Result" : "Add Test Result"}
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <label className="flex flex-col gap-1.5 sm:col-span-2">
+            <span className="text-[13px] font-medium text-text-heading">Test Name</span>
+            <input
+              value={form.testName}
+              onChange={(e) => setForm({ ...form, testName: e.target.value })}
+              list="existing-test-names"
+              placeholder="e.g. Unit Test 1, Mid Term, Final Exam"
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
+            />
+            <datalist id="existing-test-names">
+              {testNames.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+            <span className="text-xs text-text-muted">
+              Use the same test name for every subject in this test (e.g. "Unit Test 1") so
+              students see them grouped together as one test.
+            </span>
+          </label>
           <label className="flex flex-col gap-1.5">
             <span className="text-[13px] font-medium text-text-heading">Student</span>
             <select
@@ -195,6 +249,7 @@ export default function TeacherMarks() {
             <thead>
               <tr className="bg-surface-soft text-left">
                 <th className="px-5 py-3.5 font-semibold text-text-heading">Student</th>
+                <th className="px-5 py-3.5 font-semibold text-text-heading">Test</th>
                 <th className="px-5 py-3.5 font-semibold text-text-heading">Subject</th>
                 <th className="px-5 py-3.5 font-semibold text-text-heading">Marks</th>
                 <th className="px-5 py-3.5 font-semibold text-text-heading">Grade</th>
@@ -205,7 +260,7 @@ export default function TeacherMarks() {
             <tbody>
               {visibleResults.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-text-muted">
+                  <td colSpan={7} className="px-5 py-8 text-center text-text-muted">
                     No results for this class/batch yet.
                   </td>
                 </tr>
@@ -215,6 +270,7 @@ export default function TeacherMarks() {
                     <td className="px-5 py-3.5 font-medium text-text-heading">
                       {studentName(r.studentId)}
                     </td>
+                    <td className="px-5 py-3.5 text-text-body">{r.testName || "—"}</td>
                     <td className="px-5 py-3.5 text-text-body">{r.subject}</td>
                     <td className="px-5 py-3.5 text-text-body">
                       {r.marksObtained}/{r.totalMarks}
