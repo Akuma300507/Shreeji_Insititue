@@ -9,7 +9,11 @@ import {
   Tooltip,
 } from "recharts";
 import { useAuth } from "../../context/AuthContext.jsx";
-import { getStudentByUid, watchResultsForStudent } from "../../services/localDataService.js";
+import {
+  getStudentByUid,
+  watchResultsForStudent,
+  groupResultsByTest,
+} from "../../services/localDataService.js";
 
 const gradeColor = {
   "A+": "text-status-success",
@@ -25,7 +29,7 @@ export default function StudentResults() {
   const { user } = useAuth();
   const [student, setStudent] = useState(null);
   const [results, setResults] = useState([]);
-  const [subjectFilter, setSubjectFilter] = useState("all");
+  const [testFilter, setTestFilter] = useState("all");
 
   useEffect(() => {
     if (!user) return;
@@ -37,25 +41,25 @@ export default function StudentResults() {
     return watchResultsForStudent(student.id, setResults);
   }, [student]);
 
-  const subjects = Array.from(new Set(results.map((r) => r.subject))).sort();
+  // Every past test, newest first, with every subject's marks bundled under
+  // it (see groupResultsByTest) — this is what lets picking one test show
+  // ALL of that test's subject marks, not just a single subject.
+  const allTests = groupResultsByTest(results);
+  const visibleTests =
+    testFilter === "all" ? allTests : allTests.filter((t) => t.testName === testFilter);
 
-  // `results` already comes back sorted newest-first — this is the student's
-  // full past test history, optionally narrowed down by subject.
-  const pastResults =
-    subjectFilter === "all" ? results : results.filter((r) => r.subject === subjectFilter);
-
-  const percentages = pastResults.map((r) => Math.round((r.marksObtained / r.totalMarks) * 100));
+  const percentages = visibleTests.map((t) => t.overallPercentage);
   const averagePct = percentages.length
     ? Math.round(percentages.reduce((a, b) => a + b, 0) / percentages.length)
     : 0;
   const bestPct = percentages.length ? Math.max(...percentages) : 0;
 
-  const chartData = [...pastResults]
+  const chartData = [...visibleTests]
     .sort((a, b) => new Date(a.testDate) - new Date(b.testDate))
-    .map((r) => ({
-      date: r.testDate,
-      percentage: Math.round((r.marksObtained / r.totalMarks) * 100),
-      subject: r.subject,
+    .map((t) => ({
+      date: t.testDate,
+      percentage: t.overallPercentage,
+      testName: t.testName,
     }));
 
   return (
@@ -64,31 +68,31 @@ export default function StudentResults() {
         <div>
           <h1 className="font-heading font-bold text-2xl text-text-heading">Test Results</h1>
           <p className="text-text-muted mt-1">
-            Track your performance across every test — including all your past marks.
+            Track your performance test-by-test — every subject's marks for each past test.
           </p>
         </div>
         <label className="flex flex-col gap-1.5">
           <span className="text-[13px] font-medium text-text-heading">View past marks for</span>
           <select
-            value={subjectFilter}
-            onChange={(e) => setSubjectFilter(e.target.value)}
-            className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[180px] focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+            value={testFilter}
+            onChange={(e) => setTestFilter(e.target.value)}
+            className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[200px] focus:outline-none focus:ring-2 focus:ring-primary-red/30"
           >
-            <option value="all">All Subjects</option>
-            {subjects.map((s) => (
-              <option key={s} value={s}>
-                {s}
+            <option value="all">All Tests</option>
+            {allTests.map((t) => (
+              <option key={t.testName} value={t.testName}>
+                {t.testName}
               </option>
             ))}
           </select>
         </label>
       </div>
 
-      {pastResults.length > 0 && (
+      {visibleTests.length > 0 && (
         <div className="grid grid-cols-3 gap-4">
           <div className="bg-white rounded-lg shadow-card p-5">
             <div className="text-xs text-text-muted mb-1">Tests Taken</div>
-            <div className="font-heading font-bold text-2xl text-text-heading">{pastResults.length}</div>
+            <div className="font-heading font-bold text-2xl text-text-heading">{visibleTests.length}</div>
           </div>
           <div className="bg-white rounded-lg shadow-card p-5">
             <div className="text-xs text-text-muted mb-1">Average Score</div>
@@ -117,7 +121,7 @@ export default function StudentResults() {
                   tickFormatter={(v) => `${v}%`}
                 />
                 <Tooltip
-                  formatter={(value, _name, props) => [`${value}%`, props.payload.subject]}
+                  formatter={(value, _name, props) => [`${value}%`, props.payload.testName]}
                 />
                 <Line
                   type="monotone"
@@ -133,46 +137,63 @@ export default function StudentResults() {
         )}
       </div>
 
-      <div className="bg-white rounded-lg shadow-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-surface-soft text-left">
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Subject</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Marks</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Percentage</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Grade</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pastResults.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-5 py-8 text-center text-text-muted">
-                    No past test marks yet.
-                  </td>
-                </tr>
-              ) : (
-                pastResults.map((r) => (
-                  <tr key={r.id} className="border-t border-surface-border">
-                    <td className="px-5 py-3.5 font-medium text-text-heading">{r.subject}</td>
-                    <td className="px-5 py-3.5 text-text-body">
-                      {r.marksObtained} / {r.totalMarks}
-                    </td>
-                    <td className="px-5 py-3.5 text-text-body">
-                      {Math.round((r.marksObtained / r.totalMarks) * 100)}%
-                    </td>
-                    <td className={`px-5 py-3.5 font-semibold ${gradeColor[r.grade] || ""}`}>
-                      {r.grade}
-                    </td>
-                    <td className="px-5 py-3.5 text-text-muted">{r.testDate}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+      {visibleTests.length === 0 ? (
+        <div className="bg-white rounded-lg shadow-card p-8 text-center text-text-muted">
+          No past test marks yet.
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-col gap-5">
+          {visibleTests.map((t) => (
+            <div key={t.testName} className="bg-white rounded-lg shadow-card overflow-hidden">
+              <div className="flex items-center justify-between flex-wrap gap-2 px-5 py-4 bg-surface-soft">
+                <div>
+                  <h3 className="font-heading font-semibold text-text-heading">{t.testName}</h3>
+                  <p className="text-xs text-text-muted mt-0.5">{t.testDate}</p>
+                </div>
+                <span
+                  className={`text-sm font-bold rounded-pill px-3 py-1 ${
+                    t.overallPercentage >= 75
+                      ? "bg-status-success/10 text-status-success"
+                      : t.overallPercentage >= 50
+                      ? "bg-status-gold/10 text-status-gold"
+                      : "bg-primary-lightred text-primary-red"
+                  }`}
+                >
+                  Overall: {t.overallPercentage}%
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left border-t border-surface-border">
+                      <th className="px-5 py-3 font-semibold text-text-heading">Subject</th>
+                      <th className="px-5 py-3 font-semibold text-text-heading">Marks</th>
+                      <th className="px-5 py-3 font-semibold text-text-heading">Percentage</th>
+                      <th className="px-5 py-3 font-semibold text-text-heading">Grade</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {t.entries.map((r) => (
+                      <tr key={r.id} className="border-t border-surface-border">
+                        <td className="px-5 py-3 font-medium text-text-heading">{r.subject}</td>
+                        <td className="px-5 py-3 text-text-body">
+                          {r.marksObtained} / {r.totalMarks}
+                        </td>
+                        <td className="px-5 py-3 text-text-body">
+                          {Math.round((r.marksObtained / r.totalMarks) * 100)}%
+                        </td>
+                        <td className={`px-5 py-3 font-semibold ${gradeColor[r.grade] || ""}`}>
+                          {r.grade}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

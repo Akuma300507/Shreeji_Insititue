@@ -39,7 +39,7 @@ export default function Footer() {
 
           <div className="flex flex-col gap-3.5">
             <span className="font-semibold text-[15px]">Courses</span>
-            {courses.slice(0, 8).map((c) => (
+            {courses.slice(0, 4).map((c) => (
               <Link
                 key={c.slug}
                 to={`/courses/${c.slug}`}
