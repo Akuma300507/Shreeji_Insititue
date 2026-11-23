@@ -86,9 +86,9 @@ export default function AttendanceCalendar({
           const dateStr = `${year}-${pad(month + 1)}-${pad(day)}`;
           const status = recordMap[dateStr];
           const bg =
-            status === "present"
+            status === "present" || status === "P"
               ? "bg-status-success text-white"
-              : status === "absent"
+              : status === "absent" || status === "A"
               ? "bg-primary-red text-white"
               : "bg-surface-soft text-text-body";
           return (

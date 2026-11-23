@@ -12,11 +12,15 @@ import RegistrationComputer from "./pages/RegistrationComputer.jsx";
 import RegistrationCommerce from "./pages/RegistrationCommerce.jsx";
 import Gallery from "./pages/Gallery.jsx";
 import Contact from "./pages/Contact.jsx";
+import NotFound from "./pages/NotFound.jsx";
 import WhatsAppFloat from "./components/WhatsAppFloat.jsx";
+import Footer from "./components/Footer.jsx";
 
 import Login from "./pages/auth/Login.jsx";
 import InstitutePicker from "./pages/auth/InstitutePicker.jsx";
 import StaffLogin from "./pages/auth/StaffLogin.jsx";
+import AdminLogin from "./pages/auth/AdminLogin.jsx";
+import AdminDashboard from "./pages/admin/AdminDashboard.jsx";
 import PortalRedirect from "./pages/auth/PortalRedirect.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import DashboardLayout from "./components/dashboard/DashboardLayout.jsx";
@@ -32,7 +36,10 @@ import StudentFees from "./pages/student/StudentFees.jsx";
 import StudentCourse from "./pages/student/StudentCourse.jsx";
 
 import TeacherDashboardHome from "./pages/teacher/TeacherDashboardHome.jsx";
+import TeacherRegistrations from "./pages/teacher/TeacherRegistrations.jsx";
+import TeacherAdmissions from "./pages/teacher/TeacherAdmissions.jsx";
 import TeacherStudents from "./pages/teacher/TeacherStudents.jsx";
+import TeacherStudentDetails from "./pages/teacher/TeacherStudentDetails.jsx";
 import TeacherAttendance from "./pages/teacher/TeacherAttendance.jsx";
 import TeacherMarks from "./pages/teacher/TeacherMarks.jsx";
 import TeacherTimetable from "./pages/teacher/TeacherTimetable.jsx";
@@ -40,10 +47,14 @@ import TeacherAnnouncements from "./pages/teacher/TeacherAnnouncements.jsx";
 import TeacherFiles from "./pages/teacher/TeacherFiles.jsx";
 import TeacherFees from "./pages/teacher/TeacherFees.jsx";
 import StaffActivityLog from "./pages/teacher/StaffActivityLog.jsx";
+import StaffManagementView from "./components/admin/StaffManagementView.jsx";
 
 export default function App() {
   const location = useLocation();
-  const inPortal = location.pathname.startsWith("/student") || location.pathname.startsWith("/staff");
+  const inPortal =
+    location.pathname.startsWith("/student") ||
+    location.pathname.startsWith("/staff") ||
+    location.pathname.startsWith("/admin");
 
   return (
     <>
@@ -65,7 +76,18 @@ export default function App() {
           <Route path="/login" element={<InstitutePicker />} />
           <Route path="/login/:institute" element={<Login />} />
           <Route path="/staff/login" element={<StaffLogin />} />
+          <Route path="/admin/login" element={<AdminLogin />} />
           <Route path="/portal-redirect" element={<PortalRedirect />} />
+
+          {/* Admin CMS Portal */}
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute role="admin">
+                <AdminDashboard />
+              </ProtectedRoute>
+            }
+          />
 
           {/* Student portal */}
           <Route
@@ -97,7 +119,10 @@ export default function App() {
             }
           >
             <Route index element={<TeacherDashboardHome />} />
+            <Route path="registrations" element={<TeacherRegistrations />} />
+            <Route path="admissions" element={<TeacherAdmissions />} />
             <Route path="students" element={<TeacherStudents />} />
+            <Route path="student-details" element={<TeacherStudentDetails />} />
             <Route path="attendance" element={<TeacherAttendance />} />
             <Route path="marks" element={<TeacherMarks />} />
             <Route path="timetable" element={<TeacherTimetable />} />
@@ -105,9 +130,14 @@ export default function App() {
             <Route path="files" element={<TeacherFiles />} />
             <Route path="fees" element={<TeacherFees />} />
             <Route path="activity" element={<StaffActivityLog />} />
+            <Route path="members" element={<StaffManagementView />} />
           </Route>
+
+          {/* Catch-all 404 Route */}
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </AnimatePresence>
+      {!inPortal && <Footer />}
       {!inPortal && <WhatsAppFloat />}
     </>
   );

@@ -1,16 +1,27 @@
 import React, { useEffect, useState } from "react";
 import { watchAllStudents, watchTimetable, saveTimetableDay, logActivity, WEEKDAYS } from "../../services/localDataService.js";
-import { getAllGroups, classBatchKey, getClassLabel } from "../../data/commerce.js";
+import {
+  getAllGroups,
+  getGroupsForInstitute,
+  classBatchKey,
+  getClassLabel,
+  filterStudentsByInstitute,
+} from "../../data/commerce.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 import ClassBatchSelect from "../../components/dashboard/ClassBatchSelect.jsx";
 import Button from "../../components/Button.jsx";
 
-const GROUPS = getAllGroups().map((g) => g.id);
-
 export default function TeacherTimetable() {
   const { profile } = useAuth();
   const [students, setStudents] = useState([]);
-  const [klass, setKlass] = useState(GROUPS[0]);
+
+  const availableGroups = React.useMemo(() => {
+    return profile?.institute && profile?.institute !== "all"
+      ? getGroupsForInstitute(profile.institute)
+      : getAllGroups();
+  }, [profile?.institute]);
+
+  const [klass, setKlass] = useState(() => availableGroups[0]?.id || "11th-commerce");
   const [section, setSection] = useState("all"); // "all" = whole class, or a specific batch
   const [timetable, setTimetable] = useState({ days: {} });
   const [day, setDay] = useState("Monday");
@@ -18,6 +29,16 @@ export default function TeacherTimetable() {
   const [newTime, setNewTime] = useState("");
   const [newSubject, setNewSubject] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (availableGroups.length > 0 && (!klass || !availableGroups.some((g) => g.id === klass))) {
+      setKlass(availableGroups[0].id);
+    }
+  }, [availableGroups, klass]);
+
+  const staffStudents = React.useMemo(() => {
+    return filterStudentsByInstitute(students, profile?.institute);
+  }, [students, profile?.institute]);
 
   // The storage key: plain class id for "whole class", or "class::batch" for
   // a specific batch's own schedule.
@@ -75,12 +96,14 @@ export default function TeacherTimetable() {
       <div className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-5">
         <div className="flex gap-4 flex-wrap items-end">
           <ClassBatchSelect
-            students={students}
+            students={staffStudents}
             classValue={klass}
             batchValue={section}
             onClassChange={setKlass}
             onBatchChange={setSection}
             allowAllClasses={false}
+            institute={profile?.institute !== "all" ? profile?.institute : undefined}
+            classLabel={profile?.institute === "computer" ? "Course" : "Class"}
           />
           <label className="flex flex-col gap-1.5">
             <span className="text-[13px] font-medium text-text-heading">Day</span>

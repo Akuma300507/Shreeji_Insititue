@@ -35,6 +35,7 @@ export const images = {
     "Advanced React JS Batch Starting Aug 5": shot("shreeji-news-react", 500, 400),
     "Annual Tech Symposium 2026 Announced": shot("shreeji-news-symposium", 500, 400),
     "100% Placement in Data Science Cohort": shot("shreeji-news-placement", 500, 400),
+    "Excellence in Data Science Cohort": shot("shreeji-news-placement", 500, 400),
   },
 
   // Keyed by course slug so CourseCard + CourseDetail both stay consistent

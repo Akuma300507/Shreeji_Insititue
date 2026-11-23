@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import { Navigate, useNavigate, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../../components/Navbar.jsx";
-import Footer from "../../components/Footer.jsx";
 import Button from "../../components/Button.jsx";
 import PageTransition from "../../components/PageTransition.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -62,13 +61,13 @@ export default function StaffLogin() {
             </div>
 
             <label className="flex flex-col gap-2">
-              <span className="text-[13px] font-medium text-text-heading">Email</span>
+              <span className="text-[13px] font-medium text-text-heading">Staff ID or Email</span>
               <input
-                type="email"
+                type="text"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
+                placeholder="Staff ID (e.g. STF-2026-001) or Email"
                 className="rounded-sm border border-surface-border px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
               />
             </label>
@@ -126,7 +125,6 @@ export default function StaffLogin() {
             </p>
           </motion.form>
         </section>
-        <Footer />
       </div>
     </PageTransition>
   );

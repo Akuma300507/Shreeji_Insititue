@@ -2,12 +2,17 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   watchAllStudents,
   setAttendance,
-  getAttendanceForStudent,
-  summarizeAttendance,
+  watchAllAttendance,
   logActivity,
+  getRecordAcademicYear,
 } from "../../services/localDataService.js";
-import { getClassLabel, filterByClassBatch } from "../../data/commerce.js";
+import {
+  getClassLabel,
+  filterByClassBatch,
+  filterStudentsByInstitute,
+} from "../../data/commerce.js";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { useAcademicYear } from "../../context/AcademicYearContext.jsx";
 import ClassBatchSelect from "../../components/dashboard/ClassBatchSelect.jsx";
 import Button from "../../components/Button.jsx";
 
@@ -15,70 +20,136 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-const batchName = (id) => getClassLabel(id);
-
 export default function TeacherAttendance() {
   const { profile } = useAuth();
+  const { selectedYear } = useAcademicYear();
   const [students, setStudents] = useState([]);
+  const [allAttendance, setAllAttendance] = useState([]);
   const [date, setDate] = useState(today());
-  const [statusMap, setStatusMap] = useState({}); // studentId -> "present"|"absent"
+  const [statusMap, setStatusMap] = useState({}); // studentId -> "P" | "A"
   const [saving, setSaving] = useState(false);
-  const [selectedStudentId, setSelectedStudentId] = useState("");
-  const [summary, setSummary] = useState(null);
-  const [activeClass, setActiveClass] = useState("all"); // "all" | class id (11th/12th)
-  const [activeBatch, setActiveBatch] = useState("all"); // "all" | batch/section within the class
+  const [saveMessage, setSaveMessage] = useState("");
+  const [activeClass, setActiveClass] = useState(""); // initially empty: user must choose course/class
+  const [activeBatch, setActiveBatch] = useState(""); // initially empty: user must choose batch
   const [search, setSearch] = useState("");
 
-  useEffect(() => watchAllStudents(setStudents), []);
+  const isComputer = profile?.institute === "computer";
+  const classTerm = isComputer ? "Course" : "Class";
+  const batchTerm = "Batch";
+
+  useEffect(() => {
+    const unsubStudents = watchAllStudents(setStudents);
+    const unsubAttendance = watchAllAttendance(setAllAttendance);
+    return () => {
+      unsubStudents();
+      unsubAttendance();
+    };
+  }, []);
+
+  const staffStudents = useMemo(() => {
+    const instStudents = filterStudentsByInstitute(students, profile?.institute);
+    if (selectedYear && selectedYear !== "all") {
+      return instStudents.filter((s) => getRecordAcademicYear(s) === String(selectedYear));
+    }
+    return instStudents;
+  }, [students, profile?.institute, selectedYear]);
+
+  const hasSelection = Boolean(activeClass && activeBatch);
+
+  const filteredStudents = useMemo(() => {
+    if (!hasSelection) return [];
+    const byClassBatch = filterByClassBatch(staffStudents, activeClass, activeBatch);
+    return byClassBatch.filter((s) =>
+      `${s.name} ${s.rollNumber || ""}`.toLowerCase().includes(search.toLowerCase())
+    );
+  }, [staffStudents, activeClass, activeBatch, search, hasSelection]);
+
+  // When date, class, batch, or attendance records change, pre-populate statusMap:
+  // If a student already has a record on this date, use it ("P" or "A").
+  // Otherwise, DEFAULT TO "P" (Present) for all students!
+  useEffect(() => {
+    if (!hasSelection || filteredStudents.length === 0) return;
+
+    const recordsOnDate = allAttendance.filter((a) => {
+      if (a.date !== date) return false;
+      if (activeClass && a.courseSlug) {
+        return a.courseSlug === activeClass;
+      }
+      return true;
+    });
+    const existingMap = {};
+    recordsOnDate.forEach((r) => {
+      existingMap[r.studentId] = r.status === "absent" || r.status === "A" ? "A" : "P";
+    });
+
+    setStatusMap((prev) => {
+      const next = {};
+      filteredStudents.forEach((s) => {
+        if (existingMap[s.id] !== undefined) {
+          next[s.id] = existingMap[s.id];
+        } else if (prev[s.id] !== undefined) {
+          next[s.id] = prev[s.id] === "absent" || prev[s.id] === "A" ? "A" : "P";
+        } else {
+          // Default all to "P" (Present)
+          next[s.id] = "P";
+        }
+      });
+      return next;
+    });
+  }, [date, activeClass, activeBatch, allAttendance, filteredStudents, hasSelection]);
 
   const setStatus = (studentId, status) => {
     setStatusMap((prev) => ({ ...prev, [studentId]: status }));
+    setSaveMessage("");
   };
 
-  const filteredStudents = useMemo(() => {
-    const byClassBatch = filterByClassBatch(students, activeClass, activeBatch);
-    return byClassBatch.filter((s) =>
-      `${s.name} ${s.rollNumber}`.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [students, activeClass, activeBatch, search]);
-
-  // Group the filtered list by class/batch for easier visual sorting and
-  // per-group "mark all" actions.
-  const grouped = useMemo(() => {
-    const groups = {};
-    for (const s of filteredStudents) {
-      const key = s.section ? `${s.class || batchName(s.batch)} · Batch ${s.section}` : s.class || batchName(s.batch);
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(s);
-    }
-    return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b));
-  }, [filteredStudents]);
-
-  const markAllInGroup = (groupStudents, status) => {
+  const markAll = (status) => {
     setStatusMap((prev) => {
       const next = { ...prev };
-      groupStudents.forEach((s) => {
+      filteredStudents.forEach((s) => {
         next[s.id] = status;
       });
       return next;
     });
+    setSaveMessage("");
   };
 
+  const presentCount = filteredStudents.filter(
+    (s) => statusMap[s.id] === "P" || statusMap[s.id] === "present"
+  ).length;
+  const absentCount = filteredStudents.filter(
+    (s) => statusMap[s.id] === "A" || statusMap[s.id] === "absent"
+  ).length;
+
   const handleSaveAll = async () => {
+    if (filteredStudents.length === 0) {
+      alert("No students to save attendance for.");
+      return;
+    }
     setSaving(true);
+    setSaveMessage("");
     try {
-      await Promise.all(
-        Object.entries(statusMap).map(([studentId, status]) =>
-          setAttendance(studentId, date, status)
-        )
-      );
+      // Save attendance for every student in the filtered list (defaults to "P" if not set)
+      const promises = filteredStudents.map((s) => {
+        const val = statusMap[s.id] || "P";
+        return setAttendance(s.id, date, val, activeClass);
+      });
+
+      await Promise.all(promises);
+
+      const count = filteredStudents.length;
       logActivity({
         staffId: profile?.id,
         staffName: profile?.name,
         institute: profile?.institute,
-        message: `marked attendance for ${Object.keys(statusMap).length} student(s) on ${date}`,
+        message: `marked attendance (${presentCount} P / ${absentCount} A) for ${count} student(s) in ${getClassLabel(
+          activeClass
+        )} (${activeBatch}) on ${date}`,
       });
-      alert("Attendance saved for " + date);
+
+      setSaveMessage(
+        `Attendance successfully saved for ${count} student(s) on ${date}: ${presentCount} Present (P), ${absentCount} Absent (A).`
+      );
     } catch (err) {
       alert("Failed to save: " + err.message);
     } finally {
@@ -86,179 +157,248 @@ export default function TeacherAttendance() {
     }
   };
 
-  const loadStudentSummary = async (studentId) => {
-    setSelectedStudentId(studentId);
-    if (!studentId) {
-      setSummary(null);
-      return;
-    }
-    const records = await getAttendanceForStudent(studentId);
-    const now = new Date();
-    setSummary({
-      monthly: summarizeAttendance(records, { month: now.getMonth() + 1, year: now.getFullYear() }),
-      yearly: summarizeAttendance(records, { year: now.getFullYear() }),
-    });
-  };
-
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <div>
+        <div className="flex items-center gap-2 mb-1">
+          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-pill bg-blue-50 text-blue-700 border border-blue-200">
+            Session: {selectedYear === "all" ? "All Academic Years" : selectedYear}
+          </span>
+          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-pill bg-emerald-50 text-emerald-700 border border-emerald-200">
+            {staffStudents.length} Students in Roster
+          </span>
+        </div>
         <h1 className="font-heading font-bold text-2xl text-text-heading">
           Attendance Management
         </h1>
-        <p className="text-text-muted mt-1">
-          Mark or update attendance — reflects instantly for students.
+        <p className="text-text-muted mt-1 text-sm">
+          Select a {classTerm.toLowerCase()} and {batchTerm.toLowerCase()}. All students default to{" "}
+          <strong className="text-status-success">P (Present)</strong> — toggle to{" "}
+          <strong className="text-primary-red">A (Absent)</strong> for absent students and save.
         </p>
       </div>
 
-      <div className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-5">
-        {/* Date + Save */}
-        <div className="flex items-center gap-4 flex-wrap justify-between">
+      {saveMessage && (
+        <div className="bg-status-success/10 border border-status-success/30 text-status-success px-4 py-3 rounded-md text-sm font-medium flex items-center justify-between shadow-sm">
+          <div className="flex items-center gap-2">
+            <span>✓</span>
+            <span>{saveMessage}</span>
+          </div>
+          <button
+            onClick={() => setSaveMessage("")}
+            className="text-status-success font-bold text-sm hover:opacity-75"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      <div className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-6 border border-surface-border">
+        {/* Top Controls: Date & Course/Batch Selector */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-end border-b border-surface-border pb-6">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">Date</span>
+            <span className="text-[13px] font-medium text-text-heading">Attendance Date</span>
             <input
               type="date"
               value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm"
+              onChange={(e) => {
+                setDate(e.target.value);
+                setSaveMessage("");
+              }}
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
             />
           </label>
-          <Button variant="primary" onClick={handleSaveAll} disabled={saving} className="mt-6">
-            {saving ? "Saving..." : "Save Attendance for This Date"}
-          </Button>
-        </div>
 
-        {/* Class -> Batch selection */}
-        <div className="border-b border-surface-border pb-5">
           <ClassBatchSelect
-            students={students}
+            students={staffStudents}
             classValue={activeClass}
             batchValue={activeBatch}
-            onClassChange={setActiveClass}
-            onBatchChange={setActiveBatch}
+            onClassChange={(val) => {
+              setActiveClass(val);
+              setSaveMessage("");
+            }}
+            onBatchChange={(val) => {
+              setActiveBatch(val);
+              setSaveMessage("");
+            }}
+            allowAllClasses={false}
+            allowAllBatches={false}
+            institute={profile?.institute !== "all" ? profile?.institute : undefined}
+            classLabel={classTerm}
+            batchLabel={batchTerm}
+            className="col-span-1 md:col-span-2 lg:col-span-2"
           />
-          <p className="text-xs text-text-muted mt-2">
-            Showing {filteredStudents.length} student{filteredStudents.length !== 1 ? "s" : ""}
-          </p>
         </div>
 
-        {/* Search */}
-        <input
-          type="text"
-          placeholder="Search by name or roll number..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="rounded-sm border border-surface-border px-4 py-2.5 text-sm max-w-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
-        />
-
-        {/* Grouped student lists */}
-        {grouped.length === 0 ? (
-          <p className="text-text-muted text-sm py-6 text-center">
-            No students match this batch/search.
-          </p>
+        {/* Content Area: prompt vs student list */}
+        {!hasSelection ? (
+          <div className="py-12 px-4 text-center flex flex-col items-center justify-center border-2 border-dashed border-surface-border rounded-lg bg-surface-soft/50">
+            <div className="w-14 h-14 rounded-full bg-primary-red/10 text-primary-red flex items-center justify-center text-2xl mb-3">
+              📋
+            </div>
+            <h3 className="font-heading font-semibold text-lg text-text-heading">
+              Select {classTerm} and {batchTerm}
+            </h3>
+            <p className="text-text-muted text-sm max-w-md mt-1">
+              Please choose a {classTerm.toLowerCase()} and {batchTerm.toLowerCase()} from the dropdowns above to load the enrolled students and mark attendance.
+            </p>
+          </div>
         ) : (
-          <div className="flex flex-col gap-6">
-            {grouped.map(([groupName, groupStudents]) => (
-              <div key={groupName} className="flex flex-col gap-2">
-                <div className="flex items-center justify-between flex-wrap gap-2 bg-surface-soft rounded-md px-4 py-2.5">
-                  <span className="font-semibold text-sm text-text-heading">
-                    {groupName}{" "}
-                    <span className="text-text-muted font-normal">
-                      ({groupStudents.length} student{groupStudents.length !== 1 ? "s" : ""})
-                    </span>
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => markAllInGroup(groupStudents, "present")}
-                      className="text-xs font-semibold text-status-success hover:underline"
-                    >
-                      Mark All Present
-                    </button>
-                    <span className="text-text-muted">·</span>
-                    <button
-                      onClick={() => markAllInGroup(groupStudents, "absent")}
-                      className="text-xs font-semibold text-primary-red hover:underline"
-                    >
-                      Mark All Absent
-                    </button>
-                  </div>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <tbody>
-                      {groupStudents.map((s) => (
-                        <tr key={s.id} className="border-b border-surface-border last:border-0">
-                          <td className="px-4 py-3 font-medium text-text-heading w-1/2">
-                            {s.name}
-                            <span className="text-text-muted font-normal ml-2">
-                              ({s.rollNumber || "—"})
-                            </span>
+          <div className="flex flex-col gap-5">
+            {/* Header with Search and Summary counters */}
+            <div className="flex flex-wrap items-center justify-between gap-4 bg-surface-soft p-4 rounded-md border border-surface-border">
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className="font-semibold text-sm text-text-heading">
+                  {getClassLabel(activeClass)} ·{" "}
+                  {activeBatch === "all"
+                    ? `All ${batchTerm}es`
+                    : activeBatch.startsWith("Morning") ||
+                      activeBatch.startsWith("Afternoon") ||
+                      activeBatch.startsWith("Evening") ||
+                      activeBatch.startsWith("Batch")
+                    ? activeBatch
+                    : `${batchTerm} ${activeBatch}`}
+                </span>
+                <span className="text-xs px-2.5 py-1 rounded-full bg-white border border-surface-border text-text-body font-semibold">
+                  Total: {filteredStudents.length}
+                </span>
+                <span className="text-xs px-2.5 py-1 rounded-full bg-status-success/15 text-status-success font-bold flex items-center gap-1 border border-status-success/30">
+                  <span className="w-2 h-2 rounded-full bg-status-success inline-block"></span>
+                  P (Present): {presentCount}
+                </span>
+                <span className="text-xs px-2.5 py-1 rounded-full bg-primary-red/15 text-primary-red font-bold flex items-center gap-1 border border-primary-red/30">
+                  <span className="w-2 h-2 rounded-full bg-primary-red inline-block"></span>
+                  A (Absent): {absentCount}
+                </span>
+              </div>
+
+              {/* Quick bulk actions */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => markAll("P")}
+                  className="px-3 py-1.5 rounded-sm text-xs font-bold bg-status-success/15 text-status-success hover:bg-status-success/25 transition-colors border border-status-success/30 flex items-center gap-1"
+                >
+                  <span>✓</span>
+                  <span>All P</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => markAll("A")}
+                  className="px-3 py-1.5 rounded-sm text-xs font-bold bg-primary-red/15 text-primary-red hover:bg-primary-red/25 transition-colors border border-primary-red/30 flex items-center gap-1"
+                >
+                  <span>✕</span>
+                  <span>All A</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Filter Search & Save Action */}
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <input
+                type="text"
+                placeholder="Search by student name or roll number..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="rounded-sm border border-surface-border px-4 py-2 text-sm w-full sm:max-w-xs focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+              />
+              <Button
+                variant="primary"
+                onClick={handleSaveAll}
+                disabled={saving || filteredStudents.length === 0}
+                className="shadow-sm"
+              >
+                {saving ? "Saving..." : "Save Attendance"}
+              </Button>
+            </div>
+
+            {/* Students Table */}
+            {filteredStudents.length === 0 ? (
+              <div className="py-8 text-center text-text-muted text-sm border border-surface-border rounded-md">
+                No students found enrolled in this {classTerm.toLowerCase()} and {batchTerm.toLowerCase()}.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-surface-border rounded-md">
+                <table className="w-full text-sm">
+                  <thead className="bg-surface-soft border-b border-surface-border text-left">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold text-text-heading w-20">Roll No</th>
+                      <th className="px-4 py-3 font-semibold text-text-heading">Student Name</th>
+                      <th className="px-4 py-3 font-semibold text-text-heading">Batch / Timing</th>
+                      <th className="px-4 py-3 font-semibold text-text-heading text-center w-64">
+                        Attendance (P / A)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredStudents.map((s, idx) => {
+                      const currentStatus = statusMap[s.id] || "P";
+                      const isP = currentStatus === "P" || currentStatus === "present";
+                      const isA = currentStatus === "A" || currentStatus === "absent";
+                      const timingLabel =
+                        Array.isArray(s.courses) && s.courses.length > 0
+                          ? s.courses.find((c) => c.courseSlug === activeClass)?.timing ||
+                            s.courses.map((c) => c.timing).join(", ")
+                          : s.section
+                          ? `Batch ${s.section}`
+                          : "Regular";
+
+                      return (
+                        <tr
+                          key={s.id}
+                          className={`border-b border-surface-border last:border-0 transition-colors ${
+                            idx % 2 === 0 ? "bg-white" : "bg-surface-soft/30"
+                          } hover:bg-surface-soft/60`}
+                        >
+                          <td className="px-4 py-3.5 font-mono text-xs text-text-muted">
+                            {s.rollNumber || "—"}
                           </td>
-                          <td className="px-4 py-3">
-                            <div className="flex gap-2">
+                          <td className="px-4 py-3.5 font-medium text-text-heading">
+                            {s.name}
+                          </td>
+                          <td className="px-4 py-3.5 text-text-muted text-xs">
+                            {timingLabel}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center justify-center gap-3">
+                              {/* Present (P) button */}
                               <button
-                                onClick={() => setStatus(s.id, "present")}
-                                className={`px-3 py-1.5 rounded-pill text-xs font-semibold ${
-                                  statusMap[s.id] === "present"
-                                    ? "bg-status-success text-white"
-                                    : "bg-surface-soft text-text-body"
+                                type="button"
+                                onClick={() => setStatus(s.id, "P")}
+                                className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm ${
+                                  isP
+                                    ? "bg-status-success text-white ring-2 ring-status-success/30 scale-105"
+                                    : "bg-surface-soft border border-surface-border text-text-muted hover:border-status-success hover:text-status-success hover:bg-status-success/5"
                                 }`}
+                                title="Mark Present (P)"
                               >
-                                Present
+                                <span className="font-extrabold text-sm">P</span>
+                                <span>Present</span>
                               </button>
+
+                              {/* Absent (A) button */}
                               <button
-                                onClick={() => setStatus(s.id, "absent")}
-                                className={`px-3 py-1.5 rounded-pill text-xs font-semibold ${
-                                  statusMap[s.id] === "absent"
-                                    ? "bg-primary-red text-white"
-                                    : "bg-surface-soft text-text-body"
+                                type="button"
+                                onClick={() => setStatus(s.id, "A")}
+                                className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 transition-all shadow-sm ${
+                                  isA
+                                    ? "bg-primary-red text-white ring-2 ring-primary-red/30 scale-105"
+                                    : "bg-surface-soft border border-surface-border text-text-muted hover:border-primary-red hover:text-primary-red hover:bg-primary-red/5"
                                 }`}
+                                title="Mark Absent (A)"
                               >
-                                Absent
+                                <span className="font-extrabold text-sm">A</span>
+                                <span>Absent</span>
                               </button>
                             </div>
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-4">
-        <h2 className="font-heading font-semibold text-lg">View Student Summary</h2>
-        <select
-          value={selectedStudentId}
-          onChange={(e) => loadStudentSummary(e.target.value)}
-          className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm max-w-sm"
-        >
-          <option value="">Select a student...</option>
-          {students.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.class || batchName(s.batch)})
-            </option>
-          ))}
-        </select>
-        {summary && (
-          <div className="grid grid-cols-2 gap-4 max-w-md">
-            <div className="bg-surface-soft rounded-md p-4">
-              <div className="text-xs text-text-muted mb-1">This Month</div>
-              <div className="font-heading font-bold text-xl">{summary.monthly.percentage}%</div>
-              <div className="text-xs text-text-muted">
-                {summary.monthly.present} present / {summary.monthly.absent} absent
-              </div>
-            </div>
-            <div className="bg-surface-soft rounded-md p-4">
-              <div className="text-xs text-text-muted mb-1">This Year</div>
-              <div className="font-heading font-bold text-xl">{summary.yearly.percentage}%</div>
-              <div className="text-xs text-text-muted">
-                {summary.yearly.present} present / {summary.yearly.absent} absent
-              </div>
-            </div>
+            )}
           </div>
         )}
       </div>

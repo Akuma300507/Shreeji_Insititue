@@ -22,7 +22,13 @@ export default function ClassBatchSelect({
   const hasClass = classValue && classValue !== "all";
   const sections = hasClass ? getSectionsForClass(students, classValue) : [];
   const groups = institute ? getGroupsForInstitute(institute) : getAllGroups();
-  const allLabel = allOptionLabel || `All ${classLabel}es`;
+  const allLabel =
+    allOptionLabel ||
+    (classLabel === "Course"
+      ? "All Courses"
+      : classLabel === "Class"
+      ? "All Classes"
+      : `All ${classLabel}es`);
 
   return (
     <div className={`flex gap-4 flex-wrap ${className}`}>
@@ -32,11 +38,15 @@ export default function ClassBatchSelect({
           value={classValue}
           onChange={(e) => {
             onClassChange(e.target.value);
-            onBatchChange("all"); // reset batch whenever class changes
+            onBatchChange(allowAllBatches ? "all" : ""); // reset batch whenever class changes
           }}
           className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[180px] focus:outline-none focus:ring-2 focus:ring-primary-red/30"
         >
-          {allowAllClasses && <option value="all">{allLabel}</option>}
+          {allowAllClasses ? (
+            <option value="all">{allLabel}</option>
+          ) : (
+            <option value="">Select a {classLabel}...</option>
+          )}
           {institute ? (
             groups.map((g) => (
               <option key={g.id} value={g.id}>
@@ -72,12 +82,23 @@ export default function ClassBatchSelect({
           disabled={!hasClass}
           className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[170px] focus:outline-none focus:ring-2 focus:ring-primary-red/30 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {allowAllBatches && (
-            <option value="all">{hasClass ? "All Batches in this Class" : "Select a class first"}</option>
+          {allowAllBatches ? (
+            <option value="all">
+              {hasClass ? `All ${batchLabel}es in this ${classLabel}` : `Select a ${classLabel.toLowerCase()} first`}
+            </option>
+          ) : (
+            <>
+              <option value="">
+                {hasClass ? `Select a ${batchLabel.toLowerCase()}...` : `Select a ${classLabel.toLowerCase()} first`}
+              </option>
+              {hasClass && <option value="all">All {batchLabel}es</option>}
+            </>
           )}
           {sections.map((s) => (
             <option key={s} value={s}>
-              Batch {s}
+              {s.startsWith("Morning") || s.startsWith("Afternoon") || s.startsWith("Evening") || s.startsWith("Batch")
+                ? s
+                : `${batchLabel} ${s}`}
             </option>
           ))}
         </select>

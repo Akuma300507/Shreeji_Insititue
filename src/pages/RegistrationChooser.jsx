@@ -2,7 +2,6 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../components/Navbar.jsx";
-import Footer from "../components/Footer.jsx";
 import Reveal from "../components/Reveal.jsx";
 import { Stagger, StaggerItem } from "../components/Stagger.jsx";
 import PageTransition from "../components/PageTransition.jsx";
@@ -10,16 +9,12 @@ import PageTransition from "../components/PageTransition.jsx";
 const options = [
   {
     to: "/register/computer",
-    tag: "COMPUTER COURSES",
-    title: "Web Development, React, Data Science & More",
-    desc: "Register for our career-focused computer training courses — web dev, programming, design, data science, and digital marketing.",
+    title: "Computer Classes",
     icon: "💻",
   },
   {
     to: "/register/commerce",
-    tag: "COMMERCE CLASSES",
-    title: "11th & 12th Commerce (GSEB Board)",
-    desc: "Register for board exam coaching in Accounts, Economics, OCM, and Statistics.",
+    title: "Commerce Classes",
     icon: "📘",
   },
 ];
@@ -46,21 +41,17 @@ export default function RegistrationChooser() {
             <Stagger className="grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
               {options.map((opt) => (
                 <StaggerItem key={opt.to}>
-                  <Link to={opt.to}>
+                  <Link to={opt.to} className="block h-full">
                     <motion.div
                       whileHover={{ y: -6 }}
                       transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                      className="bg-white rounded-lg shadow-card hover:shadow-soft p-8 flex flex-col gap-4 h-full cursor-pointer"
+                      className="bg-white rounded-lg shadow-card hover:shadow-soft p-10 flex flex-col items-center justify-center text-center gap-4 h-full cursor-pointer border border-surface-border"
                     >
-                      <span className="text-4xl">{opt.icon}</span>
-                      <span className="text-primary-red text-xs font-semibold tracking-wide">
-                        {opt.tag}
-                      </span>
-                      <h2 className="font-heading font-bold text-xl text-text-heading">
+                      <span className="text-5xl">{opt.icon}</span>
+                      <h2 className="font-heading font-bold text-2xl text-text-heading">
                         {opt.title}
                       </h2>
-                      <p className="text-sm text-text-body leading-relaxed">{opt.desc}</p>
-                      <span className="text-sm font-semibold text-primary-red mt-auto">
+                      <span className="text-sm font-semibold text-primary-red mt-2">
                         Continue →
                       </span>
                     </motion.div>
@@ -70,7 +61,6 @@ export default function RegistrationChooser() {
             </Stagger>
           </div>
         </section>
-        <Footer />
       </div>
     </PageTransition>
   );

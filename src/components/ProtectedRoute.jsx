@@ -18,7 +18,9 @@ export default function ProtectedRoute({ role, children }) {
     );
   }
 
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) {
+    return <Navigate to={role === "admin" ? "/admin/login" : "/login"} replace />;
+  }
 
   if (!profile) {
     return (
@@ -28,9 +30,15 @@ export default function ProtectedRoute({ role, children }) {
     );
   }
 
-  if (profile.role !== role) {
+  const isRoleAllowed =
+    profile.role === role ||
+    (Array.isArray(role) && role.includes(profile.role)) ||
+    (profile.role === "admin" && (role === "staff" || (Array.isArray(role) && role.includes("staff"))));
+
+  if (!isRoleAllowed) {
     // Only ever redirect into a portal we recognize — an unrecognized role
     // (e.g. stale data) must not bounce back into this same route and loop.
+    if (profile.role === "admin") return <Navigate to="/admin" replace />;
     if (profile.role === "staff") return <Navigate to="/staff" replace />;
     if (profile.role === "student") return <Navigate to="/student" replace />;
     logout();

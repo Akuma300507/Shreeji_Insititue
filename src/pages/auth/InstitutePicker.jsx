@@ -2,7 +2,6 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../../components/Navbar.jsx";
-import Footer from "../../components/Footer.jsx";
 import PageTransition from "../../components/PageTransition.jsx";
 import { institutes } from "../../data/commerce.js";
 
@@ -15,13 +14,13 @@ export default function InstitutePicker() {
           <div className="max-w-3xl w-full flex flex-col gap-8">
             <div className="text-center flex flex-col gap-2">
               <span className="text-primary-red text-sm font-semibold tracking-wider">
-                STUDENT PORTAL
+                LOGIN PORTAL
               </span>
               <h1 className="font-heading font-bold text-2xl sm:text-3xl text-text-heading">
-                Which institute are you a student at?
+                Choose Your Portal
               </h1>
               <p className="text-text-muted text-sm">
-                Choose your institute to continue to sign in.
+                Select your class to continue to sign in.
               </p>
             </div>
 
@@ -35,14 +34,13 @@ export default function InstitutePicker() {
                 >
                   <Link
                     to={`/login/${inst.id}`}
-                    className="group flex flex-col items-center text-center gap-4 bg-white rounded-lg shadow-card hover:shadow-elevated transition-shadow p-8 h-full"
+                    className="group flex flex-col items-center text-center gap-4 bg-white rounded-lg shadow-card hover:shadow-elevated transition-shadow p-8 h-full border border-surface-border"
                   >
                     <span className="text-5xl">{inst.icon}</span>
                     <div>
                       <h2 className="font-heading font-semibold text-xl text-text-heading">
                         {inst.name}
                       </h2>
-                      <p className="text-text-muted text-sm mt-1">{inst.tagline}</p>
                     </div>
                     <span className="mt-auto text-primary-red font-medium text-sm group-hover:underline">
                       Continue &rarr;
@@ -57,11 +55,13 @@ export default function InstitutePicker() {
               <Link to="/staff/login" className="text-primary-red font-medium hover:underline">
                 Sign in to the Staff Portal
               </Link>
-              .
+              . &bull;{" "}
+              <Link to="/admin/login" className="text-primary-red font-medium hover:underline">
+                Admin Login
+              </Link>
             </p>
           </div>
         </section>
-        <Footer />
       </div>
     </PageTransition>
   );

@@ -8,16 +8,7 @@ export const alumni = [
 ];
 
 // Extra data used on Course Cards and Course Detail pages
-export const seatsLeft = {
-  "web-development": 6,
-  "react-js": 4,
-  "python-programming": 9,
-  "java-programming": 5,
-  "c-and-cpp": 12,
-  "data-science": 3,
-  "graphic-design": 7,
-  "digital-marketing": 8,
-};
+export const seatsLeft = {};
 
 export const emiFor = (feesString) => {
   const numeric = parseInt(feesString.replace(/[^\d]/g, ""), 10);
@@ -29,5 +20,5 @@ export const accreditations = [
   "ISO 9001:2015 Certified",
   "MSME Registered",
   "Govt. Recognized Institute",
-  "500+ Hiring Partners",
+  "Certified Instructors",
 ];

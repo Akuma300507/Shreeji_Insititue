@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { watchActivityLog } from "../../services/localDataService.js";
+import { watchActivityLog, clearActivityLog, deleteActivityLogEntry } from "../../services/localDataService.js";
 import { getInstituteLabel } from "../../data/commerce.js";
+import { useAuth } from "../../context/AuthContext.jsx";
 
 function timeAgo(ts) {
   const diff = Date.now() - ts;
@@ -14,30 +15,91 @@ function timeAgo(ts) {
 }
 
 export default function StaffActivityLog() {
+  const { profile } = useAuth();
   const [log, setLog] = useState([]);
+  const [clearing, setClearing] = useState(false);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => watchActivityLog(setLog), []);
 
+  const visibleLog = profile?.institute && profile?.institute !== "all"
+    ? log.filter((entry) => !entry.institute || entry.institute === profile.institute)
+    : log;
+
+  const handleClearAll = async () => {
+    if (!window.confirm("Are you sure you want to clear the activity log? This cannot be undone.")) {
+      return;
+    }
+    setClearing(true);
+    try {
+      await clearActivityLog(profile?.institute);
+      setNotice("Activity log cleared successfully.");
+      setTimeout(() => setNotice(""), 4000);
+    } catch (err) {
+      alert("Failed to clear log: " + err.message);
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  const handleDeleteEntry = async (id) => {
+    try {
+      await deleteActivityLogEntry(id);
+    } catch (err) {
+      alert("Failed to delete entry: " + err.message);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="font-heading font-bold text-2xl text-text-heading">Activity Log</h1>
-        <p className="text-text-muted mt-1">
-          A running record of changes made across the Staff Portal, and who made them.
-        </p>
+      <div className="flex items-center justify-between flex-wrap gap-4">
+        <div>
+          <h1 className="font-heading font-bold text-2xl text-text-heading">Activity Log</h1>
+          <p className="text-text-muted mt-1">
+            A running record of changes made across the Staff Portal, and who made them.
+          </p>
+        </div>
+
+        {visibleLog.length > 0 && (
+          <button
+            type="button"
+            onClick={handleClearAll}
+            disabled={clearing}
+            className="px-4 py-2 rounded-sm border border-primary-red/40 text-primary-red hover:bg-primary-lightred text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+          >
+            <span>🗑️</span>
+            <span>{clearing ? "Clearing..." : "Clear Activity Log"}</span>
+          </button>
+        )}
       </div>
 
+      {notice && (
+        <div className="bg-status-success/10 border border-status-success/30 text-status-success px-4 py-3 rounded-md text-sm font-medium flex items-center justify-between">
+          <span>✓ {notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice("")}
+            className="text-status-success font-bold hover:opacity-75"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <div className="bg-white rounded-lg shadow-card overflow-hidden">
-        {log.length === 0 ? (
-          <div className="px-6 py-10 text-center text-text-muted">
-            No activity recorded yet. Changes you make elsewhere in the portal will show up
-            here.
+        {visibleLog.length === 0 ? (
+          <div className="px-6 py-12 text-center text-text-muted">
+            <div className="text-3xl mb-2">📝</div>
+            <p className="font-medium text-text-heading text-sm">No activity recorded yet</p>
+            <p className="text-xs text-text-muted mt-1">
+              Changes you make elsewhere in the portal (attendance, marks, timetable, files, announcements, fees) will show up here.
+            </p>
           </div>
         ) : (
           <ul className="divide-y divide-surface-border">
-            {log.map((entry) => (
-              <li key={entry.id} className="px-6 py-4 flex items-start justify-between gap-4">
-                <div>
+            {visibleLog.map((entry) => (
+              <li key={entry.id} className="px-6 py-4 flex items-start justify-between gap-4 hover:bg-surface-soft/40 transition-colors group">
+                <div className="min-w-0 flex-1">
                   <p className="text-sm text-text-heading">
                     <span className="font-semibold">{entry.staffName || "Staff"}</span>{" "}
                     {entry.message}
@@ -49,6 +111,15 @@ export default function StaffActivityLog() {
                     <span className="text-xs text-text-muted">{timeAgo(entry.createdAt)}</span>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteEntry(entry.id)}
+                  className="opacity-0 group-hover:opacity-100 transition-opacity text-text-muted hover:text-primary-red p-1 rounded text-xs"
+                  title="Delete this log entry"
+                >
+                  ✕
+                </button>
               </li>
             ))}
           </ul>

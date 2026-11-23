@@ -33,17 +33,48 @@ export default function StudentProfile() {
           <div className="font-heading font-semibold text-xl text-text-heading">
             {student?.name || profile?.name || "Student"}
           </div>
-          <div className="text-text-muted text-sm">
-            Roll No: {student?.rollNumber || "—"} · {student?.class || "—"}
+          <div className="text-text-muted text-sm mt-0.5">
+            <span className="font-semibold text-primary-red">ID: {student?.studentId || profile?.studentId || "—"}</span> &bull; Roll No: {student?.rollNumber || "—"} &bull; {student?.class || "—"}
           </div>
         </div>
       </div>
 
       <div className="bg-white rounded-lg shadow-card p-6">
-        <Row label="Full Name" value={student?.name} />
-        <Row label="Roll Number" value={student?.rollNumber} />
-        <Row label="Class" value={student?.class} />
-        <Row label="Batch" value={student?.batch} />
+        <Row label="Full Name" value={student?.name || profile?.name} />
+        <Row label="Student ID" value={student?.studentId || profile?.studentId} />
+        <Row label="Roll Number" value={student?.rollNumber || profile?.rollNumber} />
+        {student?.courses && student.courses.length > 0 ? (
+          <div className="py-3.5 border-b border-surface-border">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="text-text-muted text-sm font-semibold">
+                Enrolled Courses &amp; Batch Timings ({student.courses.length} Active Courses)
+              </span>
+              <span className="text-[11px] font-bold text-primary-red bg-primary-lightred px-2.5 py-0.5 rounded-full">
+                Multi-Course
+              </span>
+            </div>
+            <div className="flex flex-col gap-2.5">
+              {student.courses.map((c, i) => (
+                <div key={i} className="flex justify-between items-center text-sm bg-surface-soft p-3 rounded-md border border-surface-border flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-text-heading">💻 {c.courseName}</span>
+                    <span className="text-xs font-mono font-medium px-2 py-0.5 rounded bg-white text-text-heading border border-surface-border">
+                      Roll: #{student?.rollNumber || c.rollNumber}
+                    </span>
+                  </div>
+                  <span className="text-primary-red font-semibold text-xs bg-primary-lightred px-2.5 py-1 rounded-pill">
+                    🕒 {c.timing}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <>
+            <Row label="Class" value={student?.class} />
+            <Row label="Batch" value={student?.section || student?.batch} />
+          </>
+        )}
         <Row label="Parent Name" value={student?.parentName} />
         <Row label="Mobile Number" value={student?.mobile} />
         <Row label="Email" value={student?.email || user?.email} />

@@ -25,5 +25,6 @@ export default function PortalRedirect() {
     );
   }
 
+  if (profile.role === "admin") return <Navigate to="/admin" replace />;
   return <Navigate to={profile.role === "staff" ? "/staff" : "/student"} replace />;
 }

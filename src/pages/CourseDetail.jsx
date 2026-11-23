@@ -2,22 +2,49 @@ import React from "react";
 import { Link, useParams, Navigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../components/Navbar.jsx";
-import Footer from "../components/Footer.jsx";
 import Button from "../components/Button.jsx";
 import Reveal from "../components/Reveal.jsx";
 import { Stagger, StaggerItem } from "../components/Stagger.jsx";
 import PageTransition from "../components/PageTransition.jsx";
-import { courses, benefits, faqs, reviews } from "../data/courses.js";
+import { courses as fallbackCourses, benefits as fallbackBenefits, reviews as fallbackReviews } from "../data/courses.js";
 import { images } from "../data/images.js";
-import { seatsLeft, emiFor } from "../data/alumni.js";
+import { useSiteContent } from "../services/siteContentService.js";
 
 export default function CourseDetail() {
   const { slug } = useParams();
-  const course = courses.find((c) => c.slug === slug);
+  const { content } = useSiteContent();
+  const courseList = content.courses?.list && content.courses.list.length > 0 ? content.courses.list : fallbackCourses;
+  const course = courseList.find((c) => c.slug === slug);
 
   if (!course) return <Navigate to="/courses" replace />;
 
-  const seats = seatsLeft[course.slug];
+  const courseBenefits =
+    content.courses?.benefits && content.courses.benefits.length > 0
+      ? content.courses.benefits
+      : fallbackBenefits;
+
+  const courseReviews =
+    content.courses?.reviews && content.courses.reviews.length > 0
+      ? content.courses.reviews
+      : fallbackReviews;
+
+  const courseModules = Array.isArray(course.modules)
+    ? course.modules
+    : (course.modulesText || "").split("\n").map((m) => m.trim()).filter(Boolean);
+
+  const courseTimings = Array.isArray(course.timings) && course.timings.length > 0
+    ? course.timings
+    : (course.timingsText
+        ? course.timingsText.split("\n").map((t) => t.trim()).filter(Boolean)
+        : (course.timing
+            ? course.timing.split("|").map((t) => t.trim()).filter(Boolean)
+            : [
+                "Morning: 8:00 AM – 10:00 AM",
+                "Afternoon: 2:00 PM – 4:00 PM",
+                "Evening: 6:00 PM – 8:00 PM",
+              ]));
+
+  const bannerImg = course.bannerImage || (images.courseBanner ? images.courseBanner(course.slug) : `https://picsum.photos/seed/banner-${course.slug}/900/600`);
 
   return (
     <PageTransition>
@@ -49,7 +76,6 @@ export default function CourseDetail() {
               <div className="flex gap-6 mt-2">
                 {[
                   ["Duration", course.duration],
-                  ["Mode", course.mode],
                   ["Rating", `${course.rating} ★`],
                 ].map(([label, val]) => (
                   <div key={label}>
@@ -60,7 +86,7 @@ export default function CourseDetail() {
               </div>
             </motion.div>
             <motion.img
-              src={images.courseBanner(course.slug)}
+              src={bannerImg}
               alt={course.name}
               initial={{ opacity: 0, scale: 0.92, x: 24 }}
               animate={{ opacity: 1, scale: 1, x: 0 }}
@@ -84,7 +110,7 @@ export default function CourseDetail() {
             <Reveal className="flex flex-col gap-4" delay={0.1}>
               <h2 className="font-heading font-semibold text-2xl">Curriculum</h2>
               <Stagger className="flex flex-col gap-3">
-                {course.modules.map((mod, i) => (
+                {courseModules.map((mod, i) => (
                   <StaggerItem key={mod}>
                     <motion.div
                       whileHover={{ x: 6 }}
@@ -104,8 +130,8 @@ export default function CourseDetail() {
             <Reveal className="flex flex-col gap-4" delay={0.15}>
               <h2 className="font-heading font-semibold text-2xl">Benefits</h2>
               <Stagger className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {benefits.map((b) => (
-                  <StaggerItem key={b} className="flex items-center gap-2.5">
+                {courseBenefits.map((b, bIdx) => (
+                  <StaggerItem key={b + bIdx} className="flex items-center gap-2.5">
                     <span className="w-2 h-2 rounded-full bg-primary-red flex-shrink-0" />
                     <span className="text-sm text-text-body">{b}</span>
                   </StaggerItem>
@@ -122,22 +148,31 @@ export default function CourseDetail() {
             whileHover={{ y: -4 }}
             className="w-full lg:w-[360px] flex-shrink-0 border border-surface-border rounded-lg shadow-elevated bg-white p-7 flex flex-col gap-5 lg:sticky lg:top-24"
           >
-            <div className="flex items-baseline gap-2.5">
-              <span className="font-heading font-bold text-3xl text-primary-red">
-                {course.fees}
+            <div className="flex flex-col gap-1 pb-1 border-b border-surface-border">
+              <span className="font-heading font-bold text-2xl text-text-heading">
+                Batch Enrollment
               </span>
-              <span className="text-text-muted line-through">{course.oldFees}</span>
+              <span className="text-[13px] text-text-muted">
+                Industry-recognized certificate & mentorship
+              </span>
             </div>
-            <span className="text-[13px] text-text-muted -mt-3">
-              or {emiFor(course.fees)} EMI available
-            </span>
-            {seats && seats <= 8 && (
-              <span className="self-start bg-primary-lightred text-primary-red text-xs font-semibold rounded-pill px-3 py-1.5">
-                🔥 Only {seats} seats left in this batch
+            <div className="flex flex-col gap-2 py-2 border-b border-surface-border">
+              <span className="text-[11px] font-bold text-text-muted uppercase tracking-wider">
+                Daily Batch Timings (Choose Any Slot)
               </span>
-            )}
+              <div className="flex flex-col gap-1.5">
+                {courseTimings.map((t) => (
+                  <div
+                    key={t}
+                    className="flex items-center gap-2 text-[12px] bg-surface-soft px-2.5 py-1.5 rounded border border-surface-border"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-status-success flex-shrink-0" />
+                    <span className="font-semibold text-text-heading">{t}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
             {[
-              ["Batch Timing", "Mon–Fri, 6:00–8:00 PM"],
               ["Next Batch", "5 August 2026"],
               ["Certification", "Yes, Industry Recognized"],
               ["Faculty", "Institute Faculty Team"],
@@ -155,9 +190,6 @@ export default function CourseDetail() {
             >
               Register Now
             </Button>
-            <Button as="a" href="#" variant="outline" className="w-full">
-              📄 Download Brochure
-            </Button>
           </motion.div>
         </div>
       </section>
@@ -169,8 +201,8 @@ export default function CourseDetail() {
             <h2 className="font-heading font-semibold text-2xl">Student Reviews</h2>
           </Reveal>
           <Stagger className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {reviews.map((r) => (
-              <StaggerItem key={r.name}>
+            {courseReviews.map((r, rIdx) => (
+              <StaggerItem key={(r.name || "review") + rIdx}>
                 <motion.div
                   whileHover={{ y: -6 }}
                   transition={{ type: "spring", stiffness: 300, damping: 20 }}
@@ -185,26 +217,6 @@ export default function CourseDetail() {
           </Stagger>
         </div>
       </section>
-
-      {/* FAQs */}
-      <section className="px-6 md:px-10 lg:px-20 py-20 flex flex-col items-center gap-8">
-        <Reveal>
-          <h2 className="font-heading font-bold text-3xl">Frequently Asked Questions</h2>
-        </Reveal>
-        <Stagger className="max-w-[900px] w-full flex flex-col gap-3">
-          {faqs.map((f) => (
-            <StaggerItem
-              key={f.q}
-              className="bg-surface-soft rounded-md px-6 py-5 flex flex-col gap-1.5"
-            >
-              <span className="font-semibold text-[15px] text-text-heading">Q. {f.q}</span>
-              <span className="text-sm text-text-body leading-relaxed">{f.a}</span>
-            </StaggerItem>
-          ))}
-        </Stagger>
-      </section>
-
-      <Footer />
     </div>
     </PageTransition>
   );

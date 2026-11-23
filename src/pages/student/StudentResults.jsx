@@ -42,17 +42,20 @@ export default function StudentResults() {
   }, [student]);
 
   // Every past test, newest first, with every subject's marks bundled under
-  // it (see groupResultsByTest) — this is what lets picking one test show
-  // ALL of that test's subject marks, not just a single subject.
+  // it (see groupResultsByTest) — each test has an overall percentage across all subjects.
   const allTests = groupResultsByTest(results);
   const visibleTests =
     testFilter === "all" ? allTests : allTests.filter((t) => t.testName === testFilter);
 
-  const percentages = visibleTests.map((t) => t.overallPercentage);
-  const averagePct = percentages.length
-    ? Math.round(percentages.reduce((a, b) => a + b, 0) / percentages.length)
+  // Compute Average and Best Score strictly from the OVERALL PERCENTAGE of each Unit Test,
+  // not by averaging individual subject marks!
+  const unitTestPercentages = allTests.map((t) => t.overallPercentage);
+  const averagePct = unitTestPercentages.length
+    ? Math.round(unitTestPercentages.reduce((a, b) => a + b, 0) / unitTestPercentages.length)
     : 0;
-  const bestPct = percentages.length ? Math.max(...percentages) : 0;
+  const bestPct = unitTestPercentages.length ? Math.max(...unitTestPercentages) : 0;
+  const bestTest = allTests.find((t) => t.overallPercentage === bestPct);
+  const selectedTest = testFilter !== "all" ? allTests.find((t) => t.testName === testFilter) : null;
 
   const chartData = [...visibleTests]
     .sort((a, b) => new Date(a.testDate) - new Date(b.testDate))
@@ -68,17 +71,17 @@ export default function StudentResults() {
         <div>
           <h1 className="font-heading font-bold text-2xl text-text-heading">Test Results</h1>
           <p className="text-text-muted mt-1">
-            Track your performance test-by-test — every subject's marks for each past test.
+            Track your performance test-by-test — overall percentage and subject-wise breakdown for each unit test.
           </p>
         </div>
         <label className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium text-text-heading">View past marks for</span>
+          <span className="text-[13px] font-medium text-text-heading">View marks for</span>
           <select
             value={testFilter}
             onChange={(e) => setTestFilter(e.target.value)}
             className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm min-w-[200px] focus:outline-none focus:ring-2 focus:ring-primary-red/30"
           >
-            <option value="all">All Tests</option>
+            <option value="all">All Unit Tests</option>
             {allTests.map((t) => (
               <option key={t.testName} value={t.testName}>
                 {t.testName}
@@ -88,19 +91,40 @@ export default function StudentResults() {
         </label>
       </div>
 
-      {visibleTests.length > 0 && (
-        <div className="grid grid-cols-3 gap-4">
-          <div className="bg-white rounded-lg shadow-card p-5">
-            <div className="text-xs text-text-muted mb-1">Tests Taken</div>
-            <div className="font-heading font-bold text-2xl text-text-heading">{visibleTests.length}</div>
-          </div>
+      {allTests.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {selectedTest ? (
+            <div className="bg-white rounded-lg shadow-card p-5 border-l-4 border-primary-red">
+              <div className="text-xs text-text-muted mb-1">{selectedTest.testName} Overall</div>
+              <div className="font-heading font-bold text-2xl text-primary-red">
+                {selectedTest.overallPercentage}%
+              </div>
+              <div className="text-xs text-text-muted mt-1">
+                {selectedTest.obtainedTotal} / {selectedTest.marksTotal} Marks
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white rounded-lg shadow-card p-5">
+              <div className="text-xs text-text-muted mb-1">Unit Tests Taken</div>
+              <div className="font-heading font-bold text-2xl text-text-heading">
+                {allTests.length}
+              </div>
+              <div className="text-xs text-text-muted mt-1">Across all scheduled tests</div>
+            </div>
+          )}
+
           <div className="bg-white rounded-lg shadow-card p-5">
             <div className="text-xs text-text-muted mb-1">Average Score</div>
             <div className="font-heading font-bold text-2xl text-text-heading">{averagePct}%</div>
+            <div className="text-xs text-text-muted mt-1">Avg. across overall unit test %</div>
           </div>
+
           <div className="bg-white rounded-lg shadow-card p-5">
             <div className="text-xs text-text-muted mb-1">Best Score</div>
             <div className="font-heading font-bold text-2xl text-status-success">{bestPct}%</div>
+            <div className="text-xs text-text-muted mt-1">
+              {bestTest ? `${bestTest.testName}` : "Highest unit test %"}
+            </div>
           </div>
         </div>
       )}
