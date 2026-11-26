@@ -17,6 +17,7 @@ export default function StaffLogin() {
   const [submitting, setSubmitting] = useState(false);
 
   if (!loading && user && profile) {
+    if (profile.role === "admin") return <Navigate to="/admin" replace />;
     return <Navigate to={profile.role === "staff" ? "/staff" : "/student"} replace />;
   }
 

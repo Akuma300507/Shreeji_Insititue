@@ -24,6 +24,7 @@ export default function Login() {
 
   // Already logged in — send to the right portal
   if (!loading && user && profile) {
+    if (profile.role === "admin") return <Navigate to="/admin" replace />;
     return <Navigate to={profile.role === "staff" ? "/staff" : "/student"} replace />;
   }
 

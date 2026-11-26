@@ -14,7 +14,6 @@ import Gallery from "./pages/Gallery.jsx";
 import Contact from "./pages/Contact.jsx";
 import NotFound from "./pages/NotFound.jsx";
 import WhatsAppFloat from "./components/WhatsAppFloat.jsx";
-import Footer from "./components/Footer.jsx";
 
 import Login from "./pages/auth/Login.jsx";
 import InstitutePicker from "./pages/auth/InstitutePicker.jsx";
@@ -49,6 +48,8 @@ import TeacherFees from "./pages/teacher/TeacherFees.jsx";
 import StaffActivityLog from "./pages/teacher/StaffActivityLog.jsx";
 import StaffManagementView from "./components/admin/StaffManagementView.jsx";
 
+import { DeviceSessionProvider } from "./context/DeviceSessionContext.jsx";
+
 export default function App() {
   const location = useLocation();
   const inPortal =
@@ -57,7 +58,7 @@ export default function App() {
     location.pathname.startsWith("/admin");
 
   return (
-    <>
+    <DeviceSessionProvider>
       <AnimatePresence mode="wait">
         <Routes location={location} key={location.pathname}>
           {/* Public marketing site */}
@@ -137,8 +138,7 @@ export default function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </AnimatePresence>
-      {!inPortal && <Footer />}
       {!inPortal && <WhatsAppFloat />}
-    </>
+    </DeviceSessionProvider>
   );
 }

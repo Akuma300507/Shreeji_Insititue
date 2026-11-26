@@ -31,6 +31,7 @@ import {
 
 const emptyForm = {
   name: "",
+  studentId: "",
   rollNumber: "",
   instituteType: "commerce",
   class: "",
@@ -300,6 +301,7 @@ export default function TeacherStudents() {
     setForm({
       ...emptyForm,
       ...s,
+      studentId: s.studentId || "",
       instituteType: isComputer ? "computer" : "commerce",
       courses: coursesList,
       loginPassword: "",
@@ -316,7 +318,7 @@ export default function TeacherStudents() {
       const instType = isComputer ? "computer" : "commerce";
 
       let uid = form.uid;
-      if (form.email) {
+      if (form.email || form.studentId) {
         if (!uid && !form.loginPassword) {
           alert("Please set a login password to create this student's account.");
           setSaving(false);
@@ -325,12 +327,16 @@ export default function TeacherStudents() {
         uid = await upsertUser({
           id: uid || undefined,
           email: form.email,
+          studentId: form.studentId ? form.studentId.trim() : undefined,
+          rollNumber: form.rollNumber ? form.rollNumber.trim() : undefined,
           password: form.loginPassword || undefined,
           role: "student",
           name: form.name,
           institute: instType,
         });
       }
+
+      const credentialsEdited = Boolean(form.studentId || form.loginPassword || form.email);
 
       let payload;
       if (isComputer && form.courses && form.courses.length > 0) {
@@ -340,6 +346,7 @@ export default function TeacherStudents() {
 
         payload = {
           name: form.name,
+          ...(form.studentId ? { studentId: form.studentId.trim() } : {}),
           rollNumber: form.rollNumber,
           parentName: form.parentName,
           mobile: form.mobile,
@@ -351,6 +358,7 @@ export default function TeacherStudents() {
           section: primaryCourse.batch || "Morning",
           courseTotalFees: computedTotal,
           paidFees: computedPaid,
+          ...(credentialsEdited ? { credentialsUpdatedByAdmin: true } : {}),
           courses: form.courses.map((c) => ({
             ...c,
             rollNumber: form.rollNumber, // One single roll number for all courses!
@@ -361,6 +369,7 @@ export default function TeacherStudents() {
       } else {
         payload = {
           name: form.name,
+          ...(form.studentId ? { studentId: form.studentId.trim() } : {}),
           rollNumber: form.rollNumber,
           parentName: form.parentName,
           mobile: form.mobile,
@@ -370,6 +379,7 @@ export default function TeacherStudents() {
           batch: form.batch,
           class: form.class,
           section: form.section,
+          ...(credentialsEdited ? { credentialsUpdatedByAdmin: true } : {}),
         };
       }
 
@@ -1623,9 +1633,19 @@ export default function TeacherStudents() {
               {/* Portal Login Credentials */}
               <div className="h-px bg-surface-border my-1" />
               <span className="text-[13px] font-semibold text-text-heading">
-                Student Portal Credentials (Optional)
+                Student Portal Credentials {profile?.role === "admin" ? "(Editable by Admin)" : "(Optional)"}
               </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[13px] font-medium text-text-heading">Student Login ID</span>
+                  <input
+                    type="text"
+                    value={form.studentId || ""}
+                    onChange={(e) => setForm({ ...form, studentId: e.target.value })}
+                    placeholder="e.g. STU-COMP-2026-001"
+                    className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm font-mono font-bold text-primary-red focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                  />
+                </label>
                 <label className="flex flex-col gap-1.5">
                   <span className="text-[13px] font-medium text-text-heading">Login Email</span>
                   <input

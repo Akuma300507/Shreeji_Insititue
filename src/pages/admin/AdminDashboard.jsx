@@ -13,6 +13,7 @@ import logo from "../../assets/logo.svg";
 // Staff & Academic Operations Components
 import StaffManagementView from "../../components/admin/StaffManagementView.jsx";
 import StaffAttendanceView from "../../components/admin/StaffAttendanceView.jsx";
+import CredentialsManagementView from "../../components/admin/CredentialsManagementView.jsx";
 import TeacherDashboardHome from "../teacher/TeacherDashboardHome.jsx";
 import TeacherRegistrations from "../teacher/TeacherRegistrations.jsx";
 import TeacherAdmissions from "../teacher/TeacherAdmissions.jsx";
@@ -29,6 +30,12 @@ import AdminInquiries from "./AdminInquiries.jsx";
 import { watchContactInquiries } from "../../services/localDataService.js";
 
 const OPERATIONS_SECTIONS = [
+  {
+    title: "SECURITY & CREDENTIALS",
+    tabs: [
+      { id: "credentials", label: "IDs & Passwords", icon: "🔐" },
+    ],
+  },
   {
     title: "STAFF & ROSTER",
     tabs: [
@@ -257,7 +264,7 @@ export default function AdminDashboard() {
                   adminMode === "operations" ? "bg-white/20 text-white" : "bg-slate-700 text-slate-300"
                 }`}
               >
-                15
+                {ALL_OPERATIONS_TABS.length}
               </span>
             </button>
             <button
@@ -353,6 +360,24 @@ export default function AdminDashboard() {
               </>
             )}
 
+            {/* Quick Admin ID & Password Shortcut */}
+            <button
+              type="button"
+              onClick={() => {
+                setAdminMode("operations");
+                setActiveTab("credentials");
+              }}
+              className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+                activeTab === "credentials"
+                  ? "bg-primary-red text-white border-primary-red"
+                  : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
+              }`}
+              title="Change Admin, Staff, or Student ID & Password"
+            >
+              <span>🔐</span>
+              <span className="hidden xl:inline">IDs &amp; Passwords</span>
+            </button>
+
             {/* Staff Portal Link */}
             <Link
               to="/staff"
@@ -409,7 +434,7 @@ export default function AdminDashboard() {
                 {adminMode === "operations" ? "🎓 Operations Menu" : "🌐 Website CMS Pages"}
               </span>
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
-                {adminMode === "operations" ? "15 Tools" : "7 Pages"}
+                {adminMode === "operations" ? `${ALL_OPERATIONS_TABS.length} Tools` : `${CMS_TABS.length} Pages`}
               </span>
             </div>
 
@@ -496,6 +521,7 @@ export default function AdminDashboard() {
         {/* Content / Editor Area */}
         <main className="flex-1 min-w-0 bg-white rounded-2xl shadow-xs border border-slate-200/90 p-5 sm:p-7">
           {/* Staff & Academic Operations Components */}
+          {activeTab === "credentials" && <CredentialsManagementView />}
           {activeTab === "staff-members" && <StaffManagementView />}
           {activeTab === "staff-attendance" && <StaffAttendanceView />}
           {activeTab === "staff-dashboard" && <TeacherDashboardHome />}

@@ -116,8 +116,13 @@ export default function StaffManagementView() {
     try {
       if (!editingStaff.name.trim()) throw new Error("Staff name is required.");
       if (!editingStaff.email.trim()) throw new Error("Staff email is required.");
+      if (!editingStaff.staffId || !editingStaff.staffId.trim()) {
+        throw new Error("Staff ID is required.");
+      }
 
-      updateStaffMember(editingStaff.staffId || editingStaff.id, {
+      const originalKey = editingStaff._originalKey || editingStaff.staffId || editingStaff.id;
+      const updates = {
+        staffId: editingStaff.staffId.trim(),
         name: editingStaff.name.trim(),
         email: editingStaff.email.trim().toLowerCase(),
         institute: editingStaff.institute,
@@ -125,7 +130,12 @@ export default function StaffManagementView() {
         subject: editingStaff.subject?.trim(),
         phone: editingStaff.phone?.trim(),
         status: editingStaff.status || "active",
-      });
+      };
+      if (editingStaff.newPassword && editingStaff.newPassword.trim()) {
+        updates.password = editingStaff.newPassword.trim();
+      }
+
+      updateStaffMember(originalKey, updates);
       setEditingStaff(null);
     } catch (err) {
       setEditError(err.message || "Failed to update staff member.");
@@ -523,11 +533,15 @@ export default function StaffManagementView() {
                           <button
                             type="button"
                             onClick={() => {
-                              setEditingStaff({ ...staff });
+                              setEditingStaff({
+                                ...staff,
+                                _originalKey: staff.staffId || staff.id,
+                                newPassword: "",
+                              });
                               setEditError("");
                             }}
                             className="p-1.5 rounded hover:bg-slate-100 text-blue-600 text-xs"
-                            title="Edit Staff Member"
+                            title="Edit Staff Member, ID & Password"
                           >
                             ✏️
                           </button>
@@ -852,6 +866,18 @@ export default function StaffManagementView() {
               )}
 
               <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-text-heading">Staff Login ID *</span>
+                <input
+                  type="text"
+                  required
+                  value={editingStaff.staffId || ""}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, staffId: e.target.value })}
+                  placeholder="e.g. STF-2026-001"
+                  className="rounded-md border border-surface-border px-3 py-2 text-xs font-mono font-bold text-primary-red"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
                 <span className="text-xs font-semibold text-text-heading">Full Name</span>
                 <input
                   type="text"
@@ -870,6 +896,30 @@ export default function StaffManagementView() {
                   value={editingStaff.email || ""}
                   onChange={(e) => setEditingStaff({ ...editingStaff, email: e.target.value })}
                   className="rounded-md border border-surface-border px-3 py-2 text-xs"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-text-heading">
+                    New Password (leave blank to keep existing)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingStaff({ ...editingStaff, newPassword: generateSecurePassword() })
+                    }
+                    className="text-[11px] font-semibold text-primary-red hover:underline"
+                  >
+                    ↻ Generate
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={editingStaff.newPassword || ""}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, newPassword: e.target.value })}
+                  placeholder={`Current: ${editingStaff.password || "••••••••"}`}
+                  className="rounded-md border border-surface-border px-3 py-2 text-xs font-mono font-bold text-emerald-800"
                 />
               </label>
 

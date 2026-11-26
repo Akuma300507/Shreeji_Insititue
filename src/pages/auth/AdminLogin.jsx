@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Navigate, useNavigate, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../../components/Navbar.jsx";
 import Button from "../../components/Button.jsx";
 import PageTransition from "../../components/PageTransition.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { getAllAdminUsers } from "../../services/localDataService.js";
 
 export default function AdminLogin() {
   const { user, profile, loading, login, error } = useAuth();
@@ -12,6 +13,18 @@ export default function AdminLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [hasCustomAdmin, setHasCustomAdmin] = useState(false);
+
+  useEffect(() => {
+    const admins = getAllAdminUsers();
+    const isCustomized = admins.some(
+      (a) =>
+        a.credentialsUpdatedByAdmin ||
+        ((a.email || "").toLowerCase() !== "admin@shreeji.com" && (a.password || "") !== "admin123") ||
+        (a.password && a.password !== "admin123")
+    );
+    setHasCustomAdmin(isCustomized);
+  }, []);
 
   if (!loading && user && profile) {
     if (profile.role === "admin") return <Navigate to="/admin" replace />;
@@ -52,18 +65,18 @@ export default function AdminLogin() {
                 Administrator Sign In
               </h1>
               <p className="text-text-muted text-sm">
-                Sign in to manage website pages, photos, contact details, and site settings.
+                Sign in with your Admin ID or Email to manage website pages, staff, students, and credentials.
               </p>
             </div>
 
             <label className="flex flex-col gap-2">
-              <span className="text-[13px] font-medium text-text-heading">Admin Email</span>
+              <span className="text-[13px] font-medium text-text-heading">Admin ID or Email</span>
               <input
-                type="email"
+                type="text"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@shreeji.com"
+                placeholder="e.g. ADM-2026-001 or admin@shreeji.com"
                 className="rounded-sm border border-surface-border px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
               />
             </label>
@@ -90,21 +103,27 @@ export default function AdminLogin() {
               {submitting ? "Verifying..." : "Access Admin Panel"}
             </Button>
 
-            <div className="bg-surface-soft rounded-md p-4 flex flex-col gap-2 text-center border border-surface-border">
-              <span className="text-xs font-semibold text-text-muted tracking-wide">
-                DEFAULT ADMIN CREDENTIALS
-              </span>
-              <div className="text-xs text-text-muted mb-1 font-mono">
-                admin@shreeji.com &bull; admin123
+            {hasCustomAdmin ? (
+              <div className="bg-amber-50 rounded-md p-3.5 text-center border border-amber-200 text-xs text-amber-900">
+                🔐 Admin ID &amp; password have been customized. Sign in with your updated Admin ID/Email and password.
               </div>
-              <button
-                type="button"
-                onClick={fillAdmin}
-                className="text-xs font-medium text-primary-red border border-primary-red rounded-pill px-4 py-1.5 hover:bg-primary-lightred transition-colors self-center"
-              >
-                Auto-fill Admin Credentials
-              </button>
-            </div>
+            ) : (
+              <div className="bg-surface-soft rounded-md p-4 flex flex-col gap-2 text-center border border-surface-border">
+                <span className="text-xs font-semibold text-text-muted tracking-wide">
+                  DEFAULT ADMIN CREDENTIALS
+                </span>
+                <div className="text-xs text-text-muted mb-1 font-mono">
+                  ADM-2026-001 / admin@shreeji.com &bull; admin123
+                </div>
+                <button
+                  type="button"
+                  onClick={fillAdmin}
+                  className="text-xs font-medium text-primary-red border border-primary-red rounded-pill px-4 py-1.5 hover:bg-primary-lightred transition-colors self-center"
+                >
+                  Auto-fill Admin Credentials
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-col gap-1 text-xs text-text-muted text-center pt-2">
               <span>

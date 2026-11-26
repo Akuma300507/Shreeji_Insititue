@@ -31,15 +31,35 @@ export default class ErrorBoundary extends React.Component {
             <p className="text-sm text-text-body leading-relaxed">
               {this.state.error?.message || "An unexpected error occurred."}
             </p>
+            {this.state.error?.stack && (
+              <pre className="text-[11px] text-red-700 bg-red-50 p-3 rounded font-mono overflow-auto max-h-72 whitespace-pre-wrap border border-red-200">
+                {this.state.error.stack}
+              </pre>
+            )}
             <p className="text-xs text-text-muted">
               Open your browser console (F12) for the full error details.
             </p>
-            <button
-              onClick={() => window.location.reload()}
-              className="self-start mt-2 text-sm font-semibold text-primary-red hover:underline"
-            >
-              Reload the page
-            </button>
+            <div className="flex items-center gap-4 mt-2">
+              <button
+                onClick={() => window.location.reload()}
+                className="text-sm font-semibold text-primary-red hover:underline"
+              >
+                Reload the page
+              </button>
+              <button
+                onClick={() => {
+                  try {
+                    localStorage.clear();
+                    sessionStorage.clear();
+                  } catch (e) {}
+                  window.location.reload();
+                }}
+                className="text-xs font-semibold px-3 py-1.5 rounded bg-surface-border text-text-body hover:bg-slate-200 transition-colors"
+                title="Clears any invalid or corrupted cached state and reloads"
+              >
+                Clear Cache &amp; Reload
+              </button>
+            </div>
           </div>
         </div>
       );

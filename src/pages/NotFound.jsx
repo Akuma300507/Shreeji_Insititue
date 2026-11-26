@@ -2,7 +2,6 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../components/Navbar.jsx";
-import Footer from "../components/Footer.jsx";
 import Button from "../components/Button.jsx";
 import PageTransition from "../components/PageTransition.jsx";
 
@@ -47,8 +46,6 @@ export default function NotFound() {
             </div>
           </motion.div>
         </main>
-
-        <Footer />
       </div>
     </PageTransition>
   );

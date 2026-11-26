@@ -342,7 +342,9 @@ export function seedIfEmpty() {
 export function ensureCommerceStaffSeeded() {
   const users = readAll("users");
   const idx = users.findIndex(
-    (u) => (u.email || "").trim().toLowerCase() === "staff@shreeji.com"
+    (u) =>
+      u.id === "demo-staff-1" ||
+      (u.email || "").trim().toLowerCase() === "staff@shreeji.com"
   );
   if (idx === -1) {
     users.push({
@@ -362,7 +364,8 @@ export function ensureCommerceStaffSeeded() {
     writeAll("users", users);
   } else {
     let changed = false;
-    if (!users[idx].staffId) {
+    const isCustomized = Boolean(users[idx].credentialsUpdatedByAdmin);
+    if (!isCustomized && !users[idx].staffId) {
       users[idx].staffId = "STF-2026-001";
       changed = true;
     }
@@ -386,7 +389,7 @@ export function ensureCommerceStaffSeeded() {
       users[idx].institute = "commerce";
       changed = true;
     }
-    if (users[idx].password !== "staff123") {
+    if (!isCustomized && !users[idx].password) {
       users[idx].password = "staff123";
       changed = true;
     }
@@ -826,10 +829,14 @@ export function ensureSampleStudentsSeeded() {
   const today = new Date();
 
   sampleData.forEach((sData, sIndex) => {
-    // Check if student already exists by email
-    const exists = existingStudents.some((s) => s.email === sData.email);
+    const studentUid = `demo-std-${sIndex + 3}`;
+    // Check if student already exists by email, uid, or name
+    const exists =
+      existingStudents.some(
+        (s) => s.email === sData.email || s.uid === studentUid || s.name === sData.name
+      ) ||
+      existingUsers.some((u) => u.id === studentUid || u.email === sData.email);
     if (!exists) {
-      const studentUid = `demo-std-${sIndex + 3}`;
       const recordId = genId();
 
       // Add user login
@@ -971,9 +978,11 @@ export function migrateLegacyTeacherRole() {
 export function ensureComputerInstituteDemoSeeded() {
   const users = readAll("users");
   let updatedUsers = false;
-  const compStaffIdx = users.findIndex((u) => u.email === "staff@shreeji-computer.com");
+  const compStaffIdx = users.findIndex(
+    (u) => u.id === "demo-staff-2" || (u.email || "").trim().toLowerCase() === "staff@shreeji-computer.com"
+  );
   if (compStaffIdx !== -1) {
-    if (!users[compStaffIdx].staffId) {
+    if (!users[compStaffIdx].credentialsUpdatedByAdmin && !users[compStaffIdx].staffId) {
       users[compStaffIdx].staffId = "STF-2026-002";
       updatedUsers = true;
     }
@@ -1007,7 +1016,12 @@ export function ensureComputerInstituteDemoSeeded() {
     updatedUsers = true;
   }
 
-  const compStudentIdx = users.findIndex((u) => u.email === "student@shreeji-computer.com");
+  const compStudentIdx = users.findIndex(
+    (u) =>
+      u.id === "demo-student-2" ||
+      u.id === "demo-std-2" ||
+      (u.email || "").trim().toLowerCase() === "student@shreeji-computer.com"
+  );
   if (compStudentIdx === -1) {
     users.push({
       id: "demo-student-2",
@@ -1024,7 +1038,14 @@ export function ensureComputerInstituteDemoSeeded() {
   if (updatedUsers) writeAll("users", users);
 
   const students = readAll("students");
-  const riyaStudent = students.find((s) => s.email === "student@shreeji-computer.com" || s.name === "Riya Mehta");
+  const riyaStudent = students.find(
+    (s) =>
+      s.id === "demo-student-2" ||
+      s.uid === "demo-student-2" ||
+      s.uid === "demo-std-2" ||
+      s.email === "student@shreeji-computer.com" ||
+      s.name === "Riya Mehta"
+  );
   const computerStudentRecordId = riyaStudent?.id || "demo-student-2";
 
   if (!riyaStudent) {
@@ -1158,12 +1179,22 @@ export function ensureComputerInstituteDemoSeeded() {
 
 export function ensureAdminUserSeeded() {
   const users = readAll("users");
-  if (users.some((u) => u.email === "admin@shreeji.com" || u.role === "admin")) return;
+  const adminIdx = users.findIndex(
+    (u) => u.role === "admin" || u.id === "demo-admin-1" || u.email === "admin@shreeji.com"
+  );
+  if (adminIdx !== -1) {
+    if (!users[adminIdx].adminId) {
+      users[adminIdx] = { ...users[adminIdx], adminId: "ADM-2026-001" };
+      writeAll("users", users);
+    }
+    return;
+  }
 
   writeAll("users", [
     ...users,
     {
       id: "demo-admin-1",
+      adminId: "ADM-2026-001",
       email: "admin@shreeji.com",
       password: "admin123",
       role: "admin",
@@ -1189,24 +1220,40 @@ export function ensureEnhancedDataMigrated() {
 
     const isComp = studentObj.institute === "computer";
 
-    // Set official Student IDs
-    if (studentObj.email === "student@shreeji.com" || studentObj.name === "Aarav Patel") {
-      if (studentObj.studentId !== "STU-COMM-2026-001" || studentObj.rollNumber !== "12C-014") {
-        studentObj.studentId = "STU-COMM-2026-001";
-        studentObj.rollNumber = "12C-014";
+    const isCustomized = Boolean(studentObj.credentialsUpdatedByAdmin);
+
+    // Set official Student IDs (unless already customized by Admin)
+    if (!isCustomized) {
+      if (
+        studentObj.id === "demo-student-1" ||
+        studentObj.uid === "demo-student-1" ||
+        studentObj.uid === "demo-std-1" ||
+        studentObj.email === "student@shreeji.com" ||
+        studentObj.name === "Aarav Patel"
+      ) {
+        if (studentObj.studentId !== "STU-COMM-2026-001" || studentObj.rollNumber !== "12C-014") {
+          studentObj.studentId = "STU-COMM-2026-001";
+          studentObj.rollNumber = "12C-014";
+          updatedStudents = true;
+        }
+      } else if (
+        studentObj.id === "demo-student-2" ||
+        studentObj.uid === "demo-student-2" ||
+        studentObj.uid === "demo-std-2" ||
+        studentObj.email === "student@shreeji-computer.com" ||
+        studentObj.name === "Riya Mehta"
+      ) {
+        if (studentObj.studentId !== "STU-COMP-2026-001" || studentObj.rollNumber !== "WD-2026-07") {
+          studentObj.studentId = "STU-COMP-2026-001";
+          studentObj.rollNumber = "WD-2026-07";
+          updatedStudents = true;
+        }
+      } else if (!studentObj.studentId) {
+        const yr = studentObj.academicYear || "2026";
+        const seq = isComp ? String(compCount++).padStart(3, "0") : String(commCount++).padStart(3, "0");
+        studentObj.studentId = isComp ? `STU-COMP-${yr}-${seq}` : `STU-COMM-${yr}-${seq}`;
         updatedStudents = true;
       }
-    } else if (studentObj.email === "student@shreeji-computer.com" || studentObj.name === "Riya Mehta") {
-      if (studentObj.studentId !== "STU-COMP-2026-001" || studentObj.rollNumber !== "WD-2026-07") {
-        studentObj.studentId = "STU-COMP-2026-001";
-        studentObj.rollNumber = "WD-2026-07";
-        updatedStudents = true;
-      }
-    } else if (!studentObj.studentId) {
-      const yr = studentObj.academicYear || "2026";
-      const seq = isComp ? String(compCount++).padStart(3, "0") : String(commCount++).padStart(3, "0");
-      studentObj.studentId = isComp ? `STU-COMP-${yr}-${seq}` : `STU-COMM-${yr}-${seq}`;
-      updatedStudents = true;
     }
 
     const isRiya =
@@ -1219,38 +1266,41 @@ export function ensureEnhancedDataMigrated() {
       studentObj.id === "demo-std-2" ||
       studentObj.uid === "demo-std-2";
 
-    if (isRiya) {
+    if (isRiya && (!isCustomized || !Array.isArray(studentObj.courses) || studentObj.courses.length === 0)) {
       updatedStudents = true;
+      const activeRoll = isCustomized ? (studentObj.rollNumber || "WD-2026-07") : "WD-2026-07";
       studentObj = {
         ...studentObj,
-        name: "Riya Mehta",
-        email: "student@shreeji-computer.com",
-        studentId: "STU-COMP-2026-001",
-        rollNumber: "WD-2026-07",
+        name: studentObj.name || "Riya Mehta",
+        email: isCustomized ? studentObj.email : "student@shreeji-computer.com",
+        studentId: isCustomized ? studentObj.studentId : "STU-COMP-2026-001",
+        rollNumber: activeRoll,
         class: "Web Development & Python Programming",
         batch: "web-development",
         section: "Morning",
         institute: "computer",
-        courses: [
-          {
-            courseSlug: "web-development",
-            courseName: "Web Development",
-            timing: "Morning: 8:00 AM – 10:00 AM",
-            batch: "Morning",
-            rollNumber: "WD-2026-07",
-            fee: 25000,
-            paidFee: 25000,
-          },
-          {
-            courseSlug: "python-programming",
-            courseName: "Python Programming",
-            timing: "Evening: 5:00 PM – 7:00 PM",
-            batch: "Evening",
-            rollNumber: "WD-2026-07",
-            fee: 20000,
-            paidFee: 10000,
-          },
-        ],
+        courses: Array.isArray(studentObj.courses) && studentObj.courses.length > 0 && isCustomized
+          ? studentObj.courses
+          : [
+              {
+                courseSlug: "web-development",
+                courseName: "Web Development",
+                timing: "Morning: 8:00 AM – 10:00 AM",
+                batch: "Morning",
+                rollNumber: activeRoll,
+                fee: 25000,
+                paidFee: 25000,
+              },
+              {
+                courseSlug: "python-programming",
+                courseName: "Python Programming",
+                timing: "Evening: 5:00 PM – 7:00 PM",
+                batch: "Evening",
+                rollNumber: activeRoll,
+                fee: 20000,
+                paidFee: 10000,
+              },
+            ],
       };
     }
 
@@ -1292,7 +1342,16 @@ export function ensureEnhancedDataMigrated() {
   }
 
   // Guarantee Aarav Patel is in students
-  if (!newStudents.some((s) => s.email === "student@shreeji.com" || s.name === "Aarav Patel")) {
+  if (
+    !newStudents.some(
+      (s) =>
+        s.id === "demo-student-1" ||
+        s.uid === "demo-student-1" ||
+        s.uid === "demo-std-1" ||
+        s.email === "student@shreeji.com" ||
+        s.name === "Aarav Patel"
+    )
+  ) {
     newStudents.push({
       id: "demo-student-1",
       uid: "demo-student-1",
@@ -1312,7 +1371,16 @@ export function ensureEnhancedDataMigrated() {
   }
 
   // Guarantee Riya Mehta is in students
-  if (!newStudents.some((s) => s.email === "student@shreeji-computer.com" || s.name === "Riya Mehta")) {
+  if (
+    !newStudents.some(
+      (s) =>
+        s.id === "demo-student-2" ||
+        s.uid === "demo-student-2" ||
+        s.uid === "demo-std-2" ||
+        s.email === "student@shreeji-computer.com" ||
+        s.name === "Riya Mehta"
+    )
+  ) {
     newStudents.push({
       id: "demo-student-2",
       uid: "demo-student-2",
@@ -1401,7 +1469,13 @@ export function ensureEnhancedDataMigrated() {
   let updatedUsers = false;
 
   // Guarantee Commerce Demo Student user
-  let commUser = users.find((u) => u.email === "student@shreeji.com" || u.studentId === "STU-COMM-2026-001");
+  let commUser = users.find(
+    (u) =>
+      u.id === "demo-std-1" ||
+      u.id === "demo-student-1" ||
+      u.email === "student@shreeji.com" ||
+      u.studentId === "STU-COMM-2026-001"
+  );
   if (!commUser) {
     users.push({
       id: "demo-std-1",
@@ -1414,25 +1488,31 @@ export function ensureEnhancedDataMigrated() {
       institute: "commerce",
     });
     updatedUsers = true;
-  } else {
+  } else if (!commUser.credentialsUpdatedByAdmin) {
     if (
       commUser.studentId !== "STU-COMM-2026-001" ||
       commUser.rollNumber !== "12C-014" ||
       commUser.role !== "student" ||
       commUser.institute !== "commerce" ||
-      commUser.password !== "student123"
+      !commUser.password
     ) {
       commUser.studentId = "STU-COMM-2026-001";
       commUser.rollNumber = "12C-014";
       commUser.role = "student";
       commUser.institute = "commerce";
-      commUser.password = "student123";
+      if (!commUser.password) commUser.password = "student123";
       updatedUsers = true;
     }
   }
 
   // Guarantee Computer Demo Student user
-  let compUser = users.find((u) => u.email === "student@shreeji-computer.com" || u.studentId === "STU-COMP-2026-001");
+  let compUser = users.find(
+    (u) =>
+      u.id === "demo-std-2" ||
+      u.id === "demo-student-2" ||
+      u.email === "student@shreeji-computer.com" ||
+      u.studentId === "STU-COMP-2026-001"
+  );
   if (!compUser) {
     users.push({
       id: "demo-std-2",
@@ -1445,19 +1525,19 @@ export function ensureEnhancedDataMigrated() {
       institute: "computer",
     });
     updatedUsers = true;
-  } else {
+  } else if (!compUser.credentialsUpdatedByAdmin) {
     if (
       compUser.studentId !== "STU-COMP-2026-001" ||
       compUser.rollNumber !== "WD-2026-07" ||
       compUser.role !== "student" ||
       compUser.institute !== "computer" ||
-      compUser.password !== "student123"
+      !compUser.password
     ) {
       compUser.studentId = "STU-COMP-2026-001";
       compUser.rollNumber = "WD-2026-07";
       compUser.role = "student";
       compUser.institute = "computer";
-      compUser.password = "student123";
+      if (!compUser.password) compUser.password = "student123";
       updatedUsers = true;
     }
   }
@@ -1465,7 +1545,7 @@ export function ensureEnhancedDataMigrated() {
   // Sync other students into users
   newStudents.forEach((st) => {
     let u = users.find((x) => x.id === st.uid || (x.email && x.email.toLowerCase() === st.email?.toLowerCase()));
-    if (u) {
+    if (u && !u.credentialsUpdatedByAdmin) {
       if (!u.studentId || u.studentId !== st.studentId) {
         u.studentId = st.studentId;
         updatedUsers = true;
@@ -1565,17 +1645,19 @@ export function ensureEnhancedDataMigrated() {
     updatedAdmitted = true;
   } else {
     const existingAdm = admittedList[riyaAdmIdx];
-    existingAdm.fullName = "Riya Mehta";
-    existingAdm.rollNumber = "WD-2026-07";
-    existingAdm.studentId = "STU-COMP-2026-001";
-    existingAdm.programName = "Web Development & Python Programming";
-    existingAdm.courses = riyaMultiCourses;
-    existingAdm.courseTotalFees = 45000;
-    existingAdm.paidFees = 35000;
-    existingAdm.totalFee = 45000;
-    existingAdm.paidFee = 35000;
-    existingAdm.batchTiming = "Morning: 8:00 AM – 10:00 AM & Evening: 5:00 PM – 7:00 PM";
-    updatedAdmitted = true;
+    if (!existingAdm.credentialsUpdatedByAdmin && (!Array.isArray(existingAdm.courses) || existingAdm.courses.length === 0)) {
+      existingAdm.fullName = "Riya Mehta";
+      existingAdm.rollNumber = "WD-2026-07";
+      existingAdm.studentId = "STU-COMP-2026-001";
+      existingAdm.programName = "Web Development & Python Programming";
+      existingAdm.courses = riyaMultiCourses;
+      existingAdm.courseTotalFees = 45000;
+      existingAdm.paidFees = 35000;
+      existingAdm.totalFee = 45000;
+      existingAdm.paidFee = 35000;
+      existingAdm.batchTiming = "Morning: 8:00 AM – 10:00 AM & Evening: 5:00 PM – 7:00 PM";
+      updatedAdmitted = true;
+    }
   }
 
   // Ensure Aman Verma (Web Development & Java Programming) in admittedStudents
@@ -1662,22 +1744,24 @@ export function ensureEnhancedDataMigrated() {
     updatedAdmitted = true;
   } else {
     const existingAman = admittedList[amanAdmIdx];
-    existingAman.fullName = "Aman Verma";
-    existingAman.rollNumber = "WD-2026-12";
-    existingAman.studentId = "STU-COMP-2026-002";
-    existingAman.programName = "Web Development & Java Programming";
-    existingAman.courses = amanMultiCourses;
-    existingAman.courseTotalFees = 47000;
-    existingAman.paidFees = 37000;
-    existingAman.totalFee = 47000;
-    existingAman.paidFee = 37000;
-    existingAman.batchTiming = "Morning: 8:00 AM – 10:00 AM & Afternoon: 2:00 PM – 4:00 PM";
-    updatedAdmitted = true;
+    if (!existingAman.credentialsUpdatedByAdmin && (!Array.isArray(existingAman.courses) || existingAman.courses.length === 0)) {
+      existingAman.fullName = "Aman Verma";
+      existingAman.rollNumber = "WD-2026-12";
+      existingAman.studentId = "STU-COMP-2026-002";
+      existingAman.programName = "Web Development & Java Programming";
+      existingAman.courses = amanMultiCourses;
+      existingAman.courseTotalFees = 47000;
+      existingAman.paidFees = 37000;
+      existingAman.totalFee = 47000;
+      existingAman.paidFee = 37000;
+      existingAman.batchTiming = "Morning: 8:00 AM – 10:00 AM & Afternoon: 2:00 PM – 4:00 PM";
+      updatedAdmitted = true;
+    }
   }
 
   // Ensure Aarav Patel has studentId in admittedStudents
   const aaravAdm = admittedList.find((a) => a.email === "student@shreeji.com" || a.fullName === "Aarav Patel");
-  if (aaravAdm && aaravAdm.studentId !== "STU-COMM-2026-001") {
+  if (aaravAdm && !aaravAdm.credentialsUpdatedByAdmin && aaravAdm.studentId !== "STU-COMM-2026-001") {
     aaravAdm.studentId = "STU-COMM-2026-001";
     aaravAdm.rollNumber = "12C-014";
     updatedAdmitted = true;
@@ -2337,218 +2421,157 @@ export function ensureEnhancedDataMigrated() {
 export function findUserByCredentials(email, password) {
   const cleanEmail = (email || "").trim().toLowerCase();
   const cleanPass = (password || "").trim();
-
-  // Instant guarantee for Commerce Staff credentials (by email or staff ID)
-  if (
-    (cleanEmail === "staff@shreeji.com" ||
-      cleanEmail === "stf-2026-001" ||
-      cleanEmail === "demo-staff-1") &&
-    cleanPass === "staff123"
-  ) {
-    const users = readAll("users");
-    let u = users.find((x) => (x.email || "").trim().toLowerCase() === "staff@shreeji.com");
-    if (!u) {
-      u = {
-        id: "demo-staff-1",
-        staffId: "STF-2026-001",
-        email: "staff@shreeji.com",
-        password: "staff123",
-        role: "staff",
-        name: "Mrs. Falguni Joshi",
-        institute: "commerce",
-        designation: "Senior Faculty",
-        subject: "Accounts & Statistics",
-        phone: "+91 98765 43210",
-        status: "active",
-      };
-      users.push(u);
-      writeAll("users", users);
-    } else {
-      let changed = false;
-      if (!u.staffId) { u.staffId = "STF-2026-001"; changed = true; }
-      if (!u.designation) { u.designation = "Senior Faculty"; changed = true; }
-      if (!u.subject) { u.subject = "Accounts & Statistics"; changed = true; }
-      if (!u.phone) { u.phone = "+91 98765 43210"; changed = true; }
-      if (u.role !== "staff" || u.institute !== "commerce" || u.password !== "staff123") {
-        u.role = "staff";
-        u.institute = "commerce";
-        u.password = "staff123";
-        changed = true;
-      }
-      if (changed) writeAll("users", users);
-    }
-    return u;
-  }
-
-  // Instant guarantee for Computer Staff credentials (by email or staff ID)
-  if (
-    (cleanEmail === "staff@shreeji-computer.com" ||
-      cleanEmail === "stf-2026-002" ||
-      cleanEmail === "demo-staff-2") &&
-    cleanPass === "staff123"
-  ) {
-    const users = readAll("users");
-    let u = users.find((x) => (x.email || "").trim().toLowerCase() === "staff@shreeji-computer.com");
-    if (!u) {
-      u = {
-        id: "demo-staff-2",
-        staffId: "STF-2026-002",
-        email: "staff@shreeji-computer.com",
-        password: "staff123",
-        role: "staff",
-        name: "Mr. Devang Shah",
-        institute: "computer",
-        designation: "Lead Technical Trainer",
-        subject: "Web Development & Programming",
-        phone: "+91 91234 56789",
-        status: "active",
-      };
-      users.push(u);
-      writeAll("users", users);
-    } else {
-      let changed = false;
-      if (!u.staffId) { u.staffId = "STF-2026-002"; changed = true; }
-      if (!u.designation) { u.designation = "Lead Technical Trainer"; changed = true; }
-      if (!u.subject) { u.subject = "Web Development & Programming"; changed = true; }
-      if (!u.phone) { u.phone = "+91 91234 56789"; changed = true; }
-      if (u.role !== "staff" || u.institute !== "computer" || u.password !== "staff123") {
-        u.role = "staff";
-        u.institute = "computer";
-        u.password = "staff123";
-        changed = true;
-      }
-      if (changed) writeAll("users", users);
-    }
-    return u;
-  }
-
-  // Instant guarantee for Commerce Student credentials (by email, student ID, or roll number)
-  if (
-    (cleanEmail === "student@shreeji.com" ||
-      cleanEmail === "stu-comm-2026-001" ||
-      cleanEmail === "12c-014" ||
-      cleanEmail === "demo-std-1") &&
-    cleanPass === "student123"
-  ) {
-    const users = readAll("users");
-    let u = users.find(
-      (x) =>
-        (x.email || "").trim().toLowerCase() === "student@shreeji.com" ||
-        (x.studentId || "").trim().toLowerCase() === "stu-comm-2026-001"
-    );
-    if (!u) {
-      u = {
-        id: "demo-std-1",
-        studentId: "STU-COMM-2026-001",
-        rollNumber: "12C-014",
-        email: "student@shreeji.com",
-        password: "student123",
-        role: "student",
-        name: "Aarav Patel",
-        institute: "commerce",
-      };
-      users.push(u);
-      writeAll("users", users);
-    } else {
-      let changed = false;
-      if (!u.studentId || u.studentId !== "STU-COMM-2026-001") {
-        u.studentId = "STU-COMM-2026-001";
-        changed = true;
-      }
-      if (!u.rollNumber || u.rollNumber !== "12C-014") {
-        u.rollNumber = "12C-014";
-        changed = true;
-      }
-      if (u.role !== "student" || u.institute !== "commerce" || u.password !== "student123") {
-        u.role = "student";
-        u.institute = "commerce";
-        u.password = "student123";
-        changed = true;
-      }
-      if (changed) writeAll("users", users);
-    }
-    return u;
-  }
-
-  // Instant guarantee for Computer Student credentials (by email, student ID, or roll number)
-  if (
-    (cleanEmail === "student@shreeji-computer.com" ||
-      cleanEmail === "stu-comp-2026-001" ||
-      cleanEmail === "wd-2026-07" ||
-      cleanEmail === "wd-102" ||
-      cleanEmail === "demo-std-2") &&
-    cleanPass === "student123"
-  ) {
-    const users = readAll("users");
-    let u = users.find(
-      (x) =>
-        (x.email || "").trim().toLowerCase() === "student@shreeji-computer.com" ||
-        (x.studentId || "").trim().toLowerCase() === "stu-comp-2026-001"
-    );
-    if (!u) {
-      u = {
-        id: "demo-std-2",
-        studentId: "STU-COMP-2026-001",
-        rollNumber: "WD-2026-07",
-        email: "student@shreeji-computer.com",
-        password: "student123",
-        role: "student",
-        name: "Riya Mehta",
-        institute: "computer",
-      };
-      users.push(u);
-      writeAll("users", users);
-    } else {
-      let changed = false;
-      if (!u.studentId || u.studentId !== "STU-COMP-2026-001") {
-        u.studentId = "STU-COMP-2026-001";
-        changed = true;
-      }
-      if (!u.rollNumber || u.rollNumber !== "WD-2026-07") {
-        u.rollNumber = "WD-2026-07";
-        changed = true;
-      }
-      if (u.role !== "student" || u.institute !== "computer" || u.password !== "student123") {
-        u.role = "student";
-        u.institute = "computer";
-        u.password = "student123";
-        changed = true;
-      }
-      if (changed) writeAll("users", users);
-    }
-    return u;
-  }
+  if (!cleanEmail || !cleanPass) return null;
 
   const users = readAll("users");
+
+  const matchIdentifier = (u, ident) =>
+    (u.email || "").trim().toLowerCase() === ident ||
+    (u.studentId || "").trim().toLowerCase() === ident ||
+    (u.rollNumber || "").trim().toLowerCase() === ident ||
+    (u.staffId || "").trim().toLowerCase() === ident ||
+    (u.adminId || "").trim().toLowerCase() === ident ||
+    (u.id || "").trim().toLowerCase() === ident;
+
+  // 1. Always check live stored users first so Admin updates to ID or Password take immediate effect
   const directMatch = users.find(
-    (u) =>
-      ((u.email || "").trim().toLowerCase() === cleanEmail ||
-        (u.studentId || "").trim().toLowerCase() === cleanEmail ||
-        (u.rollNumber || "").trim().toLowerCase() === cleanEmail ||
-        (u.staffId || "").trim().toLowerCase() === cleanEmail ||
-        (u.id || "").trim().toLowerCase() === cleanEmail) &&
-      (u.password || "").trim() === cleanPass
+    (u) => matchIdentifier(u, cleanEmail) && (u.password || "").trim() === cleanPass
   );
   if (directMatch) return directMatch;
 
-  // Cross-reference students collection to allow login with Student ID or Roll Number
+  // If identifier belongs to an existing user whose password didn't match, reject immediately
+  if (users.some((u) => matchIdentifier(u, cleanEmail))) {
+    return null;
+  }
+
+  // 2. Cross-reference students collection to allow login with Student ID or Roll Number
   const students = readAll("students");
   const studentMatch = students.find((s) => {
     const sId = (s.studentId || "").trim().toLowerCase();
     const sRoll = (s.rollNumber || "").trim().toLowerCase();
     const sEmail = (s.email || "").trim().toLowerCase();
-    return sId === cleanEmail || sRoll === cleanEmail || sEmail === cleanEmail;
+    return (sId && sId === cleanEmail) || (sRoll && sRoll === cleanEmail) || (sEmail && sEmail === cleanEmail);
   });
 
   if (studentMatch) {
     const matchedUser = users.find(
       (u) =>
-        u.id === studentMatch.uid ||
-        (u.email || "").trim().toLowerCase() === (studentMatch.email || "").trim().toLowerCase()
+        (studentMatch.uid && u.id === studentMatch.uid) ||
+        (studentMatch.email &&
+          (u.email || "").trim().toLowerCase() === studentMatch.email.trim().toLowerCase())
     );
-    if (matchedUser && (matchedUser.password || "").trim() === cleanPass) {
-      return matchedUser;
+    if (matchedUser) {
+      return (matchedUser.password || "").trim() === cleanPass ? matchedUser : null;
     }
+  }
+
+  // 3. Fallback auto-seed ONLY if the demo account does not exist in users at all (fresh/unseeded store)
+  if (
+    (cleanEmail === "staff@shreeji.com" ||
+      cleanEmail === "stf-2026-001" ||
+      cleanEmail === "demo-staff-1") &&
+    cleanPass === "staff123" &&
+    !users.some((x) => x.id === "demo-staff-1" || (x.email || "").trim().toLowerCase() === "staff@shreeji.com")
+  ) {
+    const u = {
+      id: "demo-staff-1",
+      staffId: "STF-2026-001",
+      email: "staff@shreeji.com",
+      password: "staff123",
+      role: "staff",
+      name: "Mrs. Falguni Joshi",
+      institute: "commerce",
+      designation: "Senior Faculty",
+      subject: "Accounts & Statistics",
+      phone: "+91 98765 43210",
+      status: "active",
+    };
+    users.push(u);
+    writeAll("users", users);
+    return u;
+  }
+
+  if (
+    (cleanEmail === "staff@shreeji-computer.com" ||
+      cleanEmail === "stf-2026-002" ||
+      cleanEmail === "demo-staff-2") &&
+    cleanPass === "staff123" &&
+    !users.some(
+      (x) => x.id === "demo-staff-2" || (x.email || "").trim().toLowerCase() === "staff@shreeji-computer.com"
+    )
+  ) {
+    const u = {
+      id: "demo-staff-2",
+      staffId: "STF-2026-002",
+      email: "staff@shreeji-computer.com",
+      password: "staff123",
+      role: "staff",
+      name: "Mr. Devang Shah",
+      institute: "computer",
+      designation: "Lead Technical Trainer",
+      subject: "Web Development & Programming",
+      phone: "+91 91234 56789",
+      status: "active",
+    };
+    users.push(u);
+    writeAll("users", users);
+    return u;
+  }
+
+  if (
+    (cleanEmail === "student@shreeji.com" ||
+      cleanEmail === "stu-comm-2026-001" ||
+      cleanEmail === "12c-014" ||
+      cleanEmail === "demo-std-1") &&
+    cleanPass === "student123" &&
+    !users.some(
+      (x) =>
+        x.id === "demo-std-1" ||
+        x.id === "demo-student-1" ||
+        (x.email || "").trim().toLowerCase() === "student@shreeji.com"
+    )
+  ) {
+    const u = {
+      id: "demo-std-1",
+      studentId: "STU-COMM-2026-001",
+      rollNumber: "12C-014",
+      email: "student@shreeji.com",
+      password: "student123",
+      role: "student",
+      name: "Aarav Patel",
+      institute: "commerce",
+    };
+    users.push(u);
+    writeAll("users", users);
+    return u;
+  }
+
+  if (
+    (cleanEmail === "student@shreeji-computer.com" ||
+      cleanEmail === "stu-comp-2026-001" ||
+      cleanEmail === "wd-2026-07" ||
+      cleanEmail === "demo-std-2") &&
+    cleanPass === "student123" &&
+    !users.some(
+      (x) =>
+        x.id === "demo-std-2" ||
+        x.id === "demo-student-2" ||
+        (x.email || "").trim().toLowerCase() === "student@shreeji-computer.com"
+    )
+  ) {
+    const u = {
+      id: "demo-std-2",
+      studentId: "STU-COMP-2026-001",
+      rollNumber: "WD-2026-07",
+      email: "student@shreeji-computer.com",
+      password: "student123",
+      role: "student",
+      name: "Riya Mehta",
+      institute: "computer",
+    };
+    users.push(u);
+    writeAll("users", users);
+    return u;
   }
 
   return null;
@@ -2665,25 +2688,77 @@ export function updateStaffMember(staffId, updates) {
     throw new Error("Staff member not found.");
   }
 
+  const nextUpdates = { ...updates };
+
+  // If staffId is changing, ensure no collisions across any user identifiers
+  if (nextUpdates.staffId !== undefined) {
+    const cleanStaffId = (nextUpdates.staffId || "").trim();
+    if (!cleanStaffId) {
+      throw new Error("Staff ID cannot be empty.");
+    }
+    const lowerId = cleanStaffId.toLowerCase();
+    const idCollision = users.find(
+      (u, i) =>
+        i !== idx &&
+        ((u.staffId || "").trim().toLowerCase() === lowerId ||
+          (u.studentId || "").trim().toLowerCase() === lowerId ||
+          (u.adminId || "").trim().toLowerCase() === lowerId ||
+          (u.email || "").trim().toLowerCase() === lowerId ||
+          (u.id || "").trim().toLowerCase() === lowerId)
+    );
+    if (idCollision) {
+      throw new Error(`Staff ID "${cleanStaffId}" is already used by ${idCollision.name || idCollision.email}.`);
+    }
+    nextUpdates.staffId = cleanStaffId;
+  }
+
   // If email is changing, ensure no collisions
-  if (updates.email) {
-    const cleanEmail = updates.email.trim().toLowerCase();
+  if (nextUpdates.email !== undefined) {
+    const cleanEmail = (nextUpdates.email || "").trim().toLowerCase();
     const collision = users.find(
-      (u, i) => i !== idx && (u.email || "").trim().toLowerCase() === cleanEmail
+      (u, i) =>
+        i !== idx &&
+        ((u.email || "").trim().toLowerCase() === cleanEmail ||
+          (u.staffId || "").trim().toLowerCase() === cleanEmail ||
+          (u.studentId || "").trim().toLowerCase() === cleanEmail ||
+          (u.adminId || "").trim().toLowerCase() === cleanEmail)
     );
     if (collision) {
       throw new Error(`Email "${cleanEmail}" is already used by another user.`);
     }
-    updates.email = cleanEmail;
+    nextUpdates.email = cleanEmail;
   }
+
+  if (nextUpdates.password !== undefined) {
+    const cleanPass = (nextUpdates.password || "").trim();
+    if (!cleanPass) {
+      delete nextUpdates.password;
+    } else {
+      nextUpdates.password = cleanPass;
+    }
+  }
+
+  const touchedCredentials = Boolean(nextUpdates.staffId || nextUpdates.email || nextUpdates.password);
 
   users[idx] = {
     ...users[idx],
-    ...updates,
+    ...nextUpdates,
+    ...(touchedCredentials ? { credentialsUpdatedByAdmin: true } : {}),
     updatedAt: new Date().toISOString(),
   };
 
   writeAll("users", users);
+
+  // Sync active session if updating currently logged-in staff
+  const activeSession = getSession();
+  if (activeSession && activeSession.id === users[idx].id) {
+    setSession({
+      ...activeSession,
+      name: users[idx].name,
+      email: users[idx].email,
+      staffId: users[idx].staffId,
+    });
+  }
 
   logActivity({
     staffId: "admin",
@@ -2912,10 +2987,18 @@ export function getSession() {
 
 export function setSession(user) {
   localStorage.setItem(KEYS.session, JSON.stringify(user));
+  emit("session");
 }
 
 export function clearSession() {
   localStorage.removeItem(KEYS.session);
+  emit("session");
+}
+
+export function watchSession(callback) {
+  const handler = () => callback(getSession());
+  bus.addEventListener("session", handler);
+  return () => bus.removeEventListener("session", handler);
 }
 
 /* ---------------- USERS (login accounts) ---------------- */
@@ -2927,25 +3010,55 @@ export function getAllUsers() {
 // Creates a new login (or updates an existing one if `id` is passed) and
 // returns the user id — use this id as a student/teacher record's `uid` field
 // to link their profile data to their login.
-export function upsertUser({ id, email, password, role, name, institute }) {
+export function upsertUser({ id, email, password, role, name, institute, studentId, rollNumber, staffId, adminId }) {
   const users = readAll("users");
   if (id) {
     const idx = users.findIndex((u) => u.id === id);
     if (idx !== -1) {
+      const cleanEmail = email ? email.trim().toLowerCase() : users[idx].email;
+      const touched = Boolean(email || password || studentId || rollNumber || staffId || adminId);
       users[idx] = {
         ...users[idx],
-        email: email || users[idx].email,
+        email: cleanEmail,
         password: password || users[idx].password,
         role: role || users[idx].role,
         name: name || users[idx].name,
         institute: institute || users[idx].institute,
+        ...(studentId !== undefined ? { studentId } : {}),
+        ...(rollNumber !== undefined ? { rollNumber } : {}),
+        ...(staffId !== undefined ? { staffId } : {}),
+        ...(adminId !== undefined ? { adminId } : {}),
+        ...(touched ? { credentialsUpdatedByAdmin: true } : {}),
       };
       writeAll("users", users);
+      const active = getSession();
+      if (active && active.id === id) {
+        setSession({
+          ...active,
+          email: users[idx].email,
+          name: users[idx].name,
+          adminId: users[idx].adminId,
+          staffId: users[idx].staffId,
+          studentId: users[idx].studentId,
+          rollNumber: users[idx].rollNumber,
+        });
+      }
       return Promise.resolve(id);
     }
   }
   const newId = genId();
-  users.push({ id: newId, email, password, role, name, institute });
+  users.push({
+    id: newId,
+    email: email ? email.trim().toLowerCase() : "",
+    password,
+    role,
+    name,
+    institute,
+    ...(studentId ? { studentId } : {}),
+    ...(rollNumber ? { rollNumber } : {}),
+    ...(staffId ? { staffId } : {}),
+    ...(adminId ? { adminId } : {}),
+  });
   writeAll("users", users);
   return Promise.resolve(newId);
 }
@@ -2953,6 +3066,310 @@ export function upsertUser({ id, email, password, role, name, institute }) {
 export function deleteUser(id) {
   writeAll("users", readAll("users").filter((u) => u.id !== id));
   return Promise.resolve();
+}
+
+/* ---------------- ADMIN CREDENTIAL MANAGEMENT (Admin, Staff & Students) ---------------- */
+
+export function getAllAdminUsers() {
+  const users = readAll("users");
+  return users
+    .filter((u) => u.role === "admin")
+    .map((u, idx) => ({
+      ...u,
+      adminId: u.adminId || (idx === 0 ? "ADM-2026-001" : `ADM-2026-${String(idx + 1).padStart(3, "0")}`),
+    }));
+}
+
+export function watchAllAdminUsers(callback) {
+  const send = () => callback(getAllAdminUsers());
+  bus.addEventListener("users", send);
+  send();
+  return () => bus.removeEventListener("users", send);
+}
+
+export function getAllCredentialAccounts() {
+  const users = readAll("users");
+  const students = readAll("students");
+  const admitted = readAll("admittedStudents");
+
+  const admins = getAllAdminUsers();
+  const staff = getAllStaffMembers();
+
+  const studentAccounts = students.map((st, idx) => {
+    const matchedUser =
+      users.find(
+        (u) =>
+          u.role === "student" &&
+          ((st.uid && u.id === st.uid) ||
+            (st.id && u.id === st.id) ||
+            (st.email && (u.email || "").trim().toLowerCase() === st.email.trim().toLowerCase()) ||
+            (st.studentId && (u.studentId || "").trim().toLowerCase() === st.studentId.trim().toLowerCase()))
+      ) || null;
+
+    const matchedAdmitted =
+      admitted.find(
+        (a) =>
+          (st.studentId && a.studentId === st.studentId) ||
+          (st.email && (a.email || "").trim().toLowerCase() === st.email.trim().toLowerCase()) ||
+          (st.rollNumber && a.rollNumber === st.rollNumber)
+      ) || null;
+
+    return {
+      studentRecordId: st.id,
+      userId: matchedUser?.id || null,
+      hasLoginAccount: Boolean(matchedUser),
+      role: "student",
+      name: st.name || matchedUser?.name || "Student",
+      studentId: matchedUser?.studentId || st.studentId || `STU-${String(idx + 1).padStart(3, "0")}`,
+      rollNumber: st.rollNumber || matchedUser?.rollNumber || "—",
+      email: matchedUser?.email || st.email || "",
+      password: matchedUser?.password || matchedAdmitted?.generatedCredentials?.password || "",
+      institute: st.institute || matchedUser?.institute || "commerce",
+      classLabel: st.class || getClassLabel(st.batch) || "",
+      academicYear: st.academicYear || "2026",
+      credentialsUpdatedByAdmin: Boolean(matchedUser?.credentialsUpdatedByAdmin || st.credentialsUpdatedByAdmin),
+      updatedAt: matchedUser?.updatedAt || st.updatedAt || null,
+    };
+  });
+
+  // Also include any orphaned student user accounts without a matching student profile row
+  users
+    .filter((u) => u.role === "student")
+    .forEach((u) => {
+      const alreadyLinked = studentAccounts.some((sa) => sa.userId === u.id);
+      if (!alreadyLinked) {
+        studentAccounts.push({
+          studentRecordId: null,
+          userId: u.id,
+          hasLoginAccount: true,
+          role: "student",
+          name: u.name || "Student",
+          studentId: u.studentId || u.id,
+          rollNumber: u.rollNumber || "—",
+          email: u.email || "",
+          password: u.password || "",
+          institute: u.institute || "commerce",
+          classLabel: "Portal Account",
+          academicYear: "2026",
+          credentialsUpdatedByAdmin: Boolean(u.credentialsUpdatedByAdmin),
+          updatedAt: u.updatedAt || null,
+        });
+      }
+    });
+
+  return {
+    admins,
+    staff,
+    students: studentAccounts,
+  };
+}
+
+export function watchAllCredentialAccounts(callback) {
+  const send = () => callback(getAllCredentialAccounts());
+  bus.addEventListener("users", send);
+  bus.addEventListener("students", send);
+  bus.addEventListener("admittedStudents", send);
+  send();
+  return () => {
+    bus.removeEventListener("users", send);
+    bus.removeEventListener("students", send);
+    bus.removeEventListener("admittedStudents", send);
+  };
+}
+
+export function updateUserCredentials({
+  userId,
+  studentRecordId,
+  role = "student",
+  loginId,
+  email,
+  rollNumber,
+  password,
+  name,
+}) {
+  const users = readAll("users");
+  const students = readAll("students");
+  const admitted = readAll("admittedStudents");
+
+  const cleanRole = role || "student";
+  const cleanLoginId = (loginId || "").trim();
+  const cleanEmail = (email || "").trim().toLowerCase();
+  const cleanRoll = (rollNumber || "").trim();
+  const cleanName = (name || "").trim();
+  const hasNewPassword = typeof password === "string" && password.trim().length > 0;
+  const cleanPassword = hasNewPassword ? password.trim() : "";
+
+  if (!cleanLoginId && !cleanEmail) {
+    throw new Error("Either a Login ID or Email address is required.");
+  }
+
+  let userIdx = userId ? users.findIndex((u) => u.id === userId) : -1;
+  let studentIdx = -1;
+
+  if (cleanRole === "student") {
+    studentIdx = students.findIndex(
+      (s) =>
+        (studentRecordId && s.id === studentRecordId) ||
+        (userId && (s.uid === userId || s.id === userId))
+    );
+    if (userIdx === -1 && studentIdx !== -1) {
+      const st = students[studentIdx];
+      userIdx = users.findIndex(
+        (u) =>
+          u.role === "student" &&
+          ((st.uid && u.id === st.uid) ||
+            (st.email && (u.email || "").trim().toLowerCase() === st.email.trim().toLowerCase()) ||
+            (st.studentId && (u.studentId || "").trim().toLowerCase() === st.studentId.trim().toLowerCase()))
+      );
+    }
+  }
+
+  if (userIdx === -1 && cleanRole !== "student") {
+    throw new Error("Account not found.");
+  }
+
+  if (userIdx === -1 && !hasNewPassword) {
+    throw new Error("Please enter a password to activate portal login for this student.");
+  }
+
+  const targetUserId = userIdx !== -1 ? users[userIdx].id : genId();
+
+  // Enforce uniqueness across all other user login identifiers
+  const identifiersToCheck = [cleanEmail, cleanLoginId.toLowerCase()].filter(Boolean);
+  for (const ident of identifiersToCheck) {
+    const collision = users.find(
+      (u, idx) =>
+        idx !== userIdx &&
+        ((u.email || "").trim().toLowerCase() === ident ||
+          (u.studentId || "").trim().toLowerCase() === ident ||
+          (u.staffId || "").trim().toLowerCase() === ident ||
+          (u.adminId || "").trim().toLowerCase() === ident ||
+          (u.id || "").trim().toLowerCase() === ident)
+    );
+    if (collision) {
+      throw new Error(
+        `Login ID or Email "${ident === cleanEmail ? cleanEmail : cleanLoginId}" is already in use by ${collision.name || collision.email}.`
+      );
+    }
+  }
+
+  const existingUser = userIdx !== -1 ? users[userIdx] : null;
+  const targetStudent = studentIdx !== -1 ? students[studentIdx] : null;
+
+  const oldEmail = (existingUser?.email || targetStudent?.email || "").trim().toLowerCase();
+  const oldStudentId = (existingUser?.studentId || targetStudent?.studentId || "").trim();
+  const oldRollNumber = (targetStudent?.rollNumber || existingUser?.rollNumber || "").trim();
+
+  const finalPassword = hasNewPassword ? cleanPassword : existingUser?.password || "student123";
+  const finalName = cleanName || existingUser?.name || targetStudent?.name || "Account User";
+  const nowIso = new Date().toISOString();
+
+  const updatedUser = {
+    ...(existingUser || {}),
+    id: targetUserId,
+    role: cleanRole,
+    name: finalName,
+    email: cleanEmail || existingUser?.email || "",
+    password: finalPassword,
+    institute:
+      existingUser?.institute ||
+      targetStudent?.institute ||
+      (cleanRole === "admin" ? "all" : "commerce"),
+    credentialsUpdatedByAdmin: true,
+    updatedAt: nowIso,
+  };
+
+  if (cleanRole === "admin") {
+    updatedUser.adminId = cleanLoginId || existingUser?.adminId || "ADM-2026-001";
+  } else if (cleanRole === "staff") {
+    updatedUser.staffId = cleanLoginId || existingUser?.staffId || existingUser?.id;
+  } else if (cleanRole === "student") {
+    updatedUser.studentId = cleanLoginId || existingUser?.studentId || targetStudent?.studentId || "";
+    const resolvedRoll = cleanRoll || existingUser?.rollNumber || targetStudent?.rollNumber;
+    if (resolvedRoll && resolvedRoll !== "—") {
+      updatedUser.rollNumber = resolvedRoll;
+    }
+  }
+
+  if (userIdx !== -1) {
+    users[userIdx] = updatedUser;
+  } else {
+    users.push(updatedUser);
+  }
+  writeAll("users", users);
+
+  if (cleanRole === "student") {
+    if (studentIdx !== -1) {
+      const st = students[studentIdx];
+      const finalRoll = cleanRoll && cleanRoll !== "—" ? cleanRoll : st.rollNumber || "";
+      students[studentIdx] = {
+        ...st,
+        uid: targetUserId,
+        name: finalName,
+        email: updatedUser.email,
+        studentId: updatedUser.studentId,
+        rollNumber: finalRoll,
+        courses: Array.isArray(st.courses)
+          ? st.courses.map((c) => ({ ...c, rollNumber: finalRoll || c.rollNumber }))
+          : st.courses,
+        credentialsUpdatedByAdmin: true,
+        updatedAt: Date.now(),
+      };
+      writeAll("students", students);
+    }
+
+    let admChanged = false;
+    const nextAdmitted = admitted.map((adm) => {
+      const matches =
+        (oldStudentId && adm.studentId === oldStudentId) ||
+        (oldEmail && (adm.email || "").trim().toLowerCase() === oldEmail) ||
+        (oldRollNumber && adm.rollNumber === oldRollNumber && adm.fullName === finalName);
+      if (!matches) return adm;
+      admChanged = true;
+      const finalRoll = cleanRoll && cleanRoll !== "—" ? cleanRoll : adm.rollNumber || "";
+      return {
+        ...adm,
+        fullName: finalName,
+        email: updatedUser.email,
+        studentId: updatedUser.studentId,
+        rollNumber: finalRoll,
+        credentialsUpdatedByAdmin: true,
+        generatedCredentials: {
+          ...(adm.generatedCredentials || {}),
+          studentId: updatedUser.studentId,
+          rollNumber: finalRoll,
+          email: updatedUser.email,
+          password: finalPassword,
+        },
+      };
+    });
+    if (admChanged) writeAll("admittedStudents", nextAdmitted);
+  }
+
+  // Keep current active browser session synced if the modified account is currently logged in
+  const activeSession = getSession();
+  if (activeSession && activeSession.id === targetUserId) {
+    setSession({
+      ...activeSession,
+      name: updatedUser.name,
+      email: updatedUser.email,
+      adminId: updatedUser.adminId,
+      staffId: updatedUser.staffId,
+      studentId: updatedUser.studentId,
+      rollNumber: updatedUser.rollNumber,
+    });
+  }
+
+  const roleLabel =
+    cleanRole === "admin" ? "Admin" : cleanRole === "staff" ? "Staff" : "Student";
+  logActivity({
+    staffId: "admin",
+    staffName: "Administrator",
+    institute: updatedUser.institute || "all",
+    message: `updated login ID & credentials for ${roleLabel} "${updatedUser.name}" (${cleanLoginId || updatedUser.email})`,
+  });
+
+  return updatedUser;
 }
 
 /* ---------------- STUDENTS ---------------- */
@@ -2987,19 +3404,30 @@ export function getStudentByUid(uid) {
       u?.email === "student@shreeji.com" ||
       u?.studentId === "STU-COMM-2026-001")
   ) {
-    student = students.find((s) => s.email === "student@shreeji.com" || s.name === "Aarav Patel") || null;
+    student =
+      students.find(
+        (s) =>
+          s.id === "demo-student-1" ||
+          s.uid === "demo-student-1" ||
+          s.uid === "demo-std-1" ||
+          s.email === "student@shreeji.com" ||
+          s.name === "Aarav Patel"
+      ) || null;
   }
 
   // Immediate guarantee for Computer Demo Student
   if (
-    !student ||
-    uid === "demo-student-2" ||
-    uid === "demo-std-2" ||
-    u?.email === "student@shreeji-computer.com" ||
-    u?.studentId === "STU-COMP-2026-001"
+    !student &&
+    (uid === "demo-student-2" ||
+      uid === "demo-std-2" ||
+      u?.email === "student@shreeji-computer.com" ||
+      u?.studentId === "STU-COMP-2026-001")
   ) {
     const riyaSt = students.find(
       (s) =>
+        s.id === "demo-student-2" ||
+        s.uid === "demo-student-2" ||
+        s.uid === "demo-std-2" ||
         s.email === "student@shreeji-computer.com" ||
         s.name === "Riya Mehta" ||
         s.name === "Riya Patel" ||

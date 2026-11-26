@@ -5,6 +5,7 @@ import {
   getSession,
   setSession,
   clearSession,
+  watchSession,
 } from "../services/localDataService.js";
 
 const AuthContext = createContext(null);
@@ -23,13 +24,19 @@ export function AuthProvider({ children }) {
       setProfile(existing);
     }
     setLoading(false);
+
+    const unsubSession = watchSession((nextSession) => {
+      setUser(nextSession);
+      setProfile(nextSession);
+    });
+    return () => unsubSession();
   }, []);
 
   const login = async (email, password) => {
     setError(null);
     const found = findUserByCredentials(email, password);
     if (!found) {
-      setError("Incorrect email or password.");
+      setError("Incorrect ID/email or password.");
       return false;
     }
     const sessionUser = {
@@ -38,6 +45,10 @@ export function AuthProvider({ children }) {
       name: found.name,
       role: found.role,
       institute: found.institute,
+      ...(found.adminId ? { adminId: found.adminId } : {}),
+      ...(found.staffId ? { staffId: found.staffId } : {}),
+      ...(found.studentId ? { studentId: found.studentId } : {}),
+      ...(found.rollNumber ? { rollNumber: found.rollNumber } : {}),
     };
     setSession(sessionUser);
     setUser(sessionUser);
