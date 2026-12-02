@@ -3,6 +3,7 @@
 // stays permanently saved until explicitly removed by the user.
 
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
+import { apiGet, apiPut, apiDelete, getAuthToken } from "./apiClient.js";
 
 const DB_NAME = "shreeji_admission_pdf_db";
 const STORE_NAME = "pdf_templates";
@@ -36,6 +37,19 @@ export async function savePdfTemplate(file) {
     updatedAt: Date.now(),
   };
 
+  // Also prepare base64 and sync to MongoDB if authenticated
+  const base64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  if (getAuthToken()) {
+    apiPut("/pdf-template", { meta, base64Data: base64 }).catch((err) =>
+      console.warn("Could not sync PDF template to MongoDB:", err.message)
+    );
+  }
+
   const db = await openDb();
   if (db) {
     try {
@@ -55,12 +69,6 @@ export async function savePdfTemplate(file) {
   }
 
   // Fallback to base64 localStorage
-  const base64 = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
   localStorage.setItem("shreeji_pdf_template_base64", base64);
   localStorage.setItem("shreeji_pdf_template_meta", JSON.stringify(meta));
   window.dispatchEvent(new Event("shreeji_pdf_template_changed"));
@@ -70,33 +78,48 @@ export async function savePdfTemplate(file) {
 /** Retrieve the stored custom PDF template */
 export async function getPdfTemplate() {
   const metaRaw = localStorage.getItem("shreeji_pdf_template_meta");
-  if (!metaRaw) return null;
-  const meta = JSON.parse(metaRaw);
+  const meta = metaRaw ? JSON.parse(metaRaw) : null;
 
-  const db = await openDb();
-  if (db) {
-    try {
-      const res = await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, "readonly");
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.get(TEMPLATE_KEY);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      });
-      if (res && res.buffer) {
-        return { buffer: res.buffer, meta };
+  if (meta) {
+    const db = await openDb();
+    if (db) {
+      try {
+        const res = await new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, "readonly");
+          const store = tx.objectStore(STORE_NAME);
+          const req = store.get(TEMPLATE_KEY);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        if (res && res.buffer) {
+          return { buffer: res.buffer, meta };
+        }
+      } catch (err) {
+        console.warn("IndexedDB read failed", err);
       }
-    } catch (err) {
-      console.warn("IndexedDB read failed", err);
+    }
+
+    const base64 = localStorage.getItem("shreeji_pdf_template_base64");
+    if (base64) {
+      const resp = await fetch(base64);
+      const buffer = await resp.arrayBuffer();
+      return { buffer, meta };
     }
   }
 
-  // Fallback to base64
-  const base64 = localStorage.getItem("shreeji_pdf_template_base64");
-  if (base64) {
-    const resp = await fetch(base64);
-    const buffer = await resp.arrayBuffer();
-    return { buffer, meta };
+  // Fallback to MongoDB cloud template if authenticated (cross-device sync)
+  if (getAuthToken()) {
+    try {
+      const res = await apiGet("/pdf-template");
+      if (res?.template?.base64Data && res?.template?.meta) {
+        const resp = await fetch(res.template.base64Data);
+        const buffer = await resp.arrayBuffer();
+        localStorage.setItem("shreeji_pdf_template_meta", JSON.stringify(res.template.meta));
+        return { buffer, meta: res.template.meta };
+      }
+    } catch {
+      // ignore if unauthenticated or missing
+    }
   }
 
   return null;
@@ -104,6 +127,9 @@ export async function getPdfTemplate() {
 
 /** Remove the stored PDF template */
 export async function removePdfTemplate() {
+  if (getAuthToken()) {
+    apiDelete("/pdf-template").catch(() => {});
+  }
   localStorage.removeItem("shreeji_pdf_template_meta");
   localStorage.removeItem("shreeji_pdf_template_base64");
   const db = await openDb();

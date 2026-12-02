@@ -98,7 +98,7 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
     setShowPassMap((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleSaveAdminSelf = (e) => {
+  const handleSaveAdminSelf = async (e) => {
     e.preventDefault();
     setAdminMsg({ type: "", text: "" });
 
@@ -111,25 +111,27 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
       if (!cleanId && !cleanEmail) {
         throw new Error("Admin ID or Email is required.");
       }
-      if (!cleanPass || cleanPass.length < 4) {
-        throw new Error("Admin Password must be at least 4 characters.");
-      }
-      if (cleanPass !== cleanConfirm) {
-        throw new Error("Password and Confirm Password do not match.");
+      if (cleanPass || cleanConfirm) {
+        if (cleanPass.length < 4) {
+          throw new Error("Admin Password must be at least 4 characters.");
+        }
+        if (cleanPass !== cleanConfirm) {
+          throw new Error("Password and Confirm Password do not match.");
+        }
       }
 
-      updateUserCredentials({
+      await updateUserCredentials({
         userId: primaryAdmin?.id || user?.id,
         role: "admin",
         name: adminForm.name.trim() || "Institute Administrator",
         loginId: cleanId,
         email: cleanEmail,
-        password: cleanPass,
+        ...(cleanPass ? { password: cleanPass } : {}),
       });
 
       setAdminMsg({
         type: "success",
-        text: "Admin ID & Password updated successfully! New credentials are now live on the Admin Sign In page.",
+        text: "Admin ID & Password updated successfully in MongoDB! New credentials are now live on the Admin Sign In page.",
       });
     } catch (err) {
       setAdminMsg({
@@ -157,7 +159,7 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
     setModalError("");
   };
 
-  const handleSaveModal = (e) => {
+  const handleSaveModal = async (e) => {
     e.preventDefault();
     setModalError("");
     if (!editTarget) return;
@@ -172,7 +174,7 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
         throw new Error("Password must be at least 4 characters.");
       }
 
-      const updated = updateUserCredentials({
+      const updated = await updateUserCredentials({
         userId: editTarget.userId || editTarget.id,
         studentRecordId: editTarget.studentRecordId,
         role,
@@ -184,7 +186,7 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
       });
 
       const idShown = updated.studentId || updated.staffId || updated.adminId || updated.email;
-      setBannerMsg(`Updated login ID & password for ${updated.name} (${idShown}).`);
+      setBannerMsg(`Updated login ID & password in MongoDB for ${updated.name} (${idShown}).`);
       setTimeout(() => setBannerMsg(""), 4000);
       setEditTarget(null);
     } catch (err) {
@@ -382,10 +384,9 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-text-muted">New Password *</span>
+                  <span className="text-[11px] font-medium text-text-muted">New Password (leave empty to keep current)</span>
                   <input
                     type={showAdminNewPass ? "text" : "password"}
-                    required
                     value={adminForm.password}
                     onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
                     placeholder="Enter new password"
@@ -394,10 +395,9 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                 </label>
 
                 <label className="flex flex-col gap-1">
-                  <span className="text-[11px] font-medium text-text-muted">Confirm Password *</span>
+                  <span className="text-[11px] font-medium text-text-muted">Confirm Password</span>
                   <input
                     type={showAdminNewPass ? "text" : "password"}
-                    required
                     value={adminForm.confirmPassword}
                     onChange={(e) => setAdminForm({ ...adminForm, confirmPassword: e.target.value })}
                     placeholder="Re-enter password"

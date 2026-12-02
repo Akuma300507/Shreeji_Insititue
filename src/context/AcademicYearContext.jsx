@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
+import { apiGet, apiPut, getAuthToken } from "../services/apiClient.js";
 
 const AcademicYearContext = createContext(null);
 
@@ -43,6 +44,9 @@ export function AcademicYearProvider({ children }) {
     try {
       localStorage.setItem(STORAGE_KEY, year);
       window.dispatchEvent(new Event("shreeji_academic_year_changed"));
+      if (getAuthToken()) {
+        apiPut("/academic-years", { availableYears, selectedYear: year }).catch(() => {});
+      }
     } catch (e) {
       // ignore
     }
@@ -60,6 +64,9 @@ export function AcademicYearProvider({ children }) {
       try {
         localStorage.setItem(YEARS_STORAGE_KEY, JSON.stringify(updated));
         window.dispatchEvent(new Event("shreeji_academic_years_updated"));
+        if (getAuthToken()) {
+          apiPut("/academic-years", { availableYears: updated, selectedYear: clean }).catch(() => {});
+        }
       } catch (e) {
         // ignore
       }
@@ -67,6 +74,21 @@ export function AcademicYearProvider({ children }) {
     setSelectedYear(clean);
     return true;
   };
+
+  useEffect(() => {
+    apiGet("/academic-years")
+      .then((res) => {
+        if (Array.isArray(res?.availableYears) && res.availableYears.length > 0) {
+          setAvailableYearsState(res.availableYears);
+          localStorage.setItem(YEARS_STORAGE_KEY, JSON.stringify(res.availableYears));
+        }
+        if (res?.selectedYear) {
+          setSelectedYearState(res.selectedYear);
+          localStorage.setItem(STORAGE_KEY, res.selectedYear);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const handleStorage = () => {

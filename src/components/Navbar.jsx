@@ -30,32 +30,29 @@ export default function Navbar() {
       transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
       className="sticky top-0 z-50 bg-white border-b border-surface-border shadow-2xs"
     >
-      <nav className="max-w-[1440px] mx-auto flex items-center justify-between px-4 md:px-6 lg:px-8 py-3">
+      <nav className="max-w-[1440px] mx-auto flex items-center justify-between gap-2 px-4 md:px-6 lg:px-6 xl:px-8 py-3">
         {/* Logo + Institute Name */}
-        <Link to="/" className="flex items-center gap-2 shrink-0">
+        <Link to="/" className="flex items-center gap-2 sm:gap-2.5 shrink-0 min-w-0">
           <motion.img
             src={logo}
             alt="Shreeji Institute logo"
-            className="w-[60px] h-[60px] sm:w-[70px] sm:h-[70px] object-contain"
+            className="w-[48px] h-[48px] sm:w-[60px] lg:w-[58px] xl:w-[68px] sm:h-[60px] lg:h-[58px] xl:h-[68px] object-contain shrink-0"
             whileHover={{ rotate: -8, scale: 1.05 }}
             transition={{ type: "spring", stiffness: 300, damping: 15 }}
           />
 
-          <div className="flex flex-col justify-center leading-tight">
-            <span className="font-body font-semibold text-base sm:text-[19px] text-primary-red">
+          <div className="flex flex-col justify-center leading-tight min-w-0">
+            <span className="font-body font-semibold text-[13px] sm:text-[18px] lg:text-[16px] xl:text-[19px] text-primary-red">
               Shreeji
             </span>
-            <span className="font-body font-semibold text-base sm:text-[19px] text-primary-red whitespace-nowrap">
-              Commerce &amp; Computer
-            </span>
-            <span className="font-body font-semibold text-base sm:text-[19px] text-primary-red">
-              Institute
+            <span className="font-body font-semibold text-[13px] sm:text-[18px] lg:text-[16px] xl:text-[19px] text-primary-red sm:whitespace-nowrap">
+              Commerce &amp; Computer Institute
             </span>
           </div>
         </Link>
 
         {/* Desktop Navigation Links */}
-        <ul className="hidden md:flex items-center gap-4 lg:gap-6 ml-6">
+        <ul className="hidden lg:flex items-center gap-3 xl:gap-5 ml-3 xl:ml-6">
           {links.map((link) => {
             const active =
               link.to === "/" ? pathname === "/" : pathname.startsWith(link.to);
@@ -64,7 +61,7 @@ export default function Navbar() {
               <li key={link.to} className="relative">
                 <Link
                   to={link.to}
-                  className={`whitespace-nowrap text-[14px] lg:text-[15px] font-medium transition-colors ${
+                  className={`whitespace-nowrap text-[13px] xl:text-[15px] font-medium transition-colors ${
                     active ? "text-primary-red font-semibold" : "text-text-body hover:text-primary-red"
                   }`}
                 >
@@ -83,8 +80,8 @@ export default function Navbar() {
           })}
         </ul>
 
-        {/* Right Side Buttons & Mobile Hamburger */}
-        <div className="flex items-center gap-2 sm:gap-3 ml-3 shrink-0">
+        {/* Right Side Buttons & Mobile/Tablet Hamburger */}
+        <div className="flex items-center gap-2 xl:gap-3 ml-2 shrink-0">
           {user ? (
             <Button
               as={Link}
@@ -98,7 +95,7 @@ export default function Navbar() {
             <>
               <Link
                 to="/login"
-                className="hidden lg:block whitespace-nowrap text-[14px] font-medium text-text-body hover:text-primary-red transition-colors"
+                className="hidden lg:block whitespace-nowrap text-[13px] xl:text-[14px] font-medium text-text-body hover:text-primary-red transition-colors"
               >
                 Login Portal
               </Link>
@@ -109,11 +106,11 @@ export default function Navbar() {
             </>
           )}
 
-          {/* Mobile Hamburger Toggle Button */}
+          {/* Mobile/Tablet Hamburger Toggle Button */}
           <button
             type="button"
             onClick={() => setMobileOpen(!mobileOpen)}
-            className="md:hidden p-2 rounded-lg text-slate-700 hover:text-primary-red hover:bg-slate-100 transition-colors"
+            className="lg:hidden p-2 rounded-lg text-slate-700 hover:text-primary-red hover:bg-slate-100 transition-colors"
             aria-label="Toggle navigation menu"
           >
             <span className="text-2xl leading-none">{mobileOpen ? "✕" : "☰"}</span>
@@ -121,7 +118,7 @@ export default function Navbar() {
         </div>
       </nav>
 
-      {/* Mobile Animated Dropdown Drawer */}
+      {/* Mobile/Tablet Animated Dropdown Drawer */}
       <AnimatePresence>
         {mobileOpen && (
           <motion.div
@@ -129,7 +126,7 @@ export default function Navbar() {
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-            className="md:hidden bg-white border-t border-slate-100 shadow-xl overflow-hidden px-5 py-4 space-y-3"
+            className="lg:hidden bg-white border-t border-slate-100 shadow-xl overflow-hidden px-5 py-4 space-y-3"
           >
             <div className="flex flex-col gap-1">
               {links.map((link) => {

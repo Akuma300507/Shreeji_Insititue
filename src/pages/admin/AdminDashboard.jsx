@@ -6,6 +6,7 @@ import {
   useSiteContent,
   resetSiteContent,
   saveSiteContent,
+  saveSiteContentToServer,
 } from "../../services/siteContentService.js";
 import ImageInput from "../../components/admin/ImageInput.jsx";
 import logo from "../../assets/logo.svg";
@@ -143,19 +144,21 @@ export default function AdminDashboard() {
     navigate("/admin/login");
   };
 
-  const handleSaveAll = () => {
+  const handleSaveAll = async () => {
     setSaveStatus("saving");
-    const ok = saveSiteContent(draft);
-    if (ok) {
-      setSaveStatus("saved");
-      setStatusMessage("All changes have been successfully saved and applied to the live website!");
-      setTimeout(() => {
-        setSaveStatus("");
-        setStatusMessage("");
-      }, 4000);
-    } else {
+    try {
+      const ok = await saveSiteContentToServer(draft);
+      if (ok) {
+        setSaveStatus("saved");
+        setStatusMessage("All changes have been saved to MongoDB and applied to the live website!");
+        setTimeout(() => {
+          setSaveStatus("");
+          setStatusMessage("");
+        }, 4000);
+      }
+    } catch (err) {
       setSaveStatus("error");
-      setStatusMessage("Failed to save changes. Please try again.");
+      setStatusMessage("Failed to save changes to database: " + (err.message || "Please try again."));
     }
   };
 

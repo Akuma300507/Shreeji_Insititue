@@ -1,7 +1,9 @@
 node_modules
+server/node_modules
 dist
 .vite
 .env
 .env.local
+server/.env
 .DS_Store
 Thumbs.db

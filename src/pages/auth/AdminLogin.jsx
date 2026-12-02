@@ -5,7 +5,7 @@ import Navbar from "../../components/Navbar.jsx";
 import Button from "../../components/Button.jsx";
 import PageTransition from "../../components/PageTransition.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
-import { getAllAdminUsers } from "../../services/localDataService.js";
+import { apiGet } from "../../services/apiClient.js";
 
 export default function AdminLogin() {
   const { user, profile, loading, login, error } = useAuth();
@@ -16,14 +16,13 @@ export default function AdminLogin() {
   const [hasCustomAdmin, setHasCustomAdmin] = useState(false);
 
   useEffect(() => {
-    const admins = getAllAdminUsers();
-    const isCustomized = admins.some(
-      (a) =>
-        a.credentialsUpdatedByAdmin ||
-        ((a.email || "").toLowerCase() !== "admin@shreeji.com" && (a.password || "") !== "admin123") ||
-        (a.password && a.password !== "admin123")
-    );
-    setHasCustomAdmin(isCustomized);
+    apiGet("/auth/admin-status")
+      .then((res) => {
+        if (res && typeof res.hasCustomAdmin === "boolean") {
+          setHasCustomAdmin(res.hasCustomAdmin);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   if (!loading && user && profile) {

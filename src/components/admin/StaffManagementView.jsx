@@ -93,7 +93,7 @@ export default function StaffManagementView() {
     setAddForm((prev) => ({ ...prev, password: nextPass }));
   };
 
-  const handleCreateStaff = (e) => {
+  const handleCreateStaff = async (e) => {
     e.preventDefault();
     setAddError("");
     try {
@@ -102,7 +102,7 @@ export default function StaffManagementView() {
       if (!addForm.staffId.trim()) throw new Error("Staff ID is required.");
       if (!addForm.password.trim()) throw new Error("Staff password is required.");
 
-      const created = addStaffMember(addForm);
+      const created = await addStaffMember(addForm);
       setAddSuccess(created);
       // Keep form open with success message so credentials can be copied, or allow close
     } catch (err) {
@@ -110,7 +110,7 @@ export default function StaffManagementView() {
     }
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     setEditError("");
     try {
@@ -135,18 +135,18 @@ export default function StaffManagementView() {
         updates.password = editingStaff.newPassword.trim();
       }
 
-      updateStaffMember(originalKey, updates);
+      await updateStaffMember(originalKey, updates);
       setEditingStaff(null);
     } catch (err) {
       setEditError(err.message || "Failed to update staff member.");
     }
   };
 
-  const handleSaveResetPassword = (e) => {
+  const handleSaveResetPassword = async (e) => {
     e.preventDefault();
     if (!newPassword.trim()) return;
     try {
-      updateStaffMember(resetStaff.staffId || resetStaff.id, {
+      await updateStaffMember(resetStaff.staffId || resetStaff.id, {
         password: newPassword.trim(),
       });
       setResetSuccess(true);
@@ -160,12 +160,16 @@ export default function StaffManagementView() {
     }
   };
 
-  const handleDeleteStaff = (staff) => {
+  const handleDeleteStaff = async (staff) => {
     const confirmName = window.prompt(
       `Are you sure you want to delete staff account "${staff.name}" (${staff.staffId})?\nType "DELETE" to confirm:`
     );
     if (confirmName === "DELETE") {
-      deleteStaffMember(staff.staffId || staff.id);
+      try {
+        await deleteStaffMember(staff.staffId || staff.id);
+      } catch (err) {
+        alert("Failed to delete staff account: " + err.message);
+      }
     }
   };
 
@@ -176,7 +180,7 @@ export default function StaffManagementView() {
       `👤 *Staff Name:* ${s.name}\n` +
       `🆔 *Staff ID:* ${s.staffId || s.id}\n` +
       `📧 *Login Email:* ${s.email}\n` +
-      `🔑 *Login Password:* ${s.password}\n` +
+      `🔑 *Login Password:* ${s.password || "(Configured securely — reset in Admin Portal if needed)"}\n` +
       `🏢 *Department:* ${s.institute === "computer" ? "Computer Classes" : "Commerce Classes"}\n` +
       `📚 *Subject / Role:* ${s.subject || s.designation || "Faculty"}\n` +
       `🌐 *Login Portal:* ${origin}/staff/login\n` +

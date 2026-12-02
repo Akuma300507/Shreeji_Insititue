@@ -17,6 +17,7 @@
 //     calls the functions exported here, so that's the one file to replace.
 
 import { getStudentInstitute, getInstituteForGroup, getAllGroups, getClassLabel } from "../data/commerce.js";
+import { apiGet, apiPost, apiPut, apiDelete, getAuthToken, setAuthToken } from "./apiClient.js";
 
 const KEYS = {
   users: "shreeji_users",
@@ -38,7 +39,55 @@ const KEYS = {
 const bus = new EventTarget();
 const emit = (key) => bus.dispatchEvent(new Event(key));
 
+// In-memory store hydrated from MongoDB backend
+const memoryStore = {};
+let backendHydrated = false;
+
+const isBrowserRuntime = () =>
+  typeof window !== "undefined" && typeof document !== "undefined" && typeof fetch === "function";
+
+const isBackendActive = () => isBrowserRuntime() && Boolean(getAuthToken());
+
+export async function syncPortalFromBackend() {
+  if (!isBackendActive()) return null;
+  const payload = await apiGet("/sync");
+  const collectionKeys = [
+    "users",
+    "students",
+    "admissions",
+    "admittedStudents",
+    "attendance",
+    "staffAttendance",
+    "results",
+    "fees",
+    "timetable",
+    "announcements",
+    "files",
+    "contactInquiries",
+    "activityLog",
+  ];
+  collectionKeys.forEach((k) => {
+    memoryStore[k] = Array.isArray(payload[k]) ? payload[k] : [];
+  });
+  backendHydrated = true;
+  collectionKeys.forEach((k) => emit(k));
+  return payload;
+}
+
+export function clearPortalMemoryCache() {
+  backendHydrated = false;
+  Object.keys(KEYS).forEach((k) => {
+    if (k !== "session") {
+      memoryStore[k] = [];
+      emit(k);
+    }
+  });
+}
+
 function readAll(key) {
+  if (backendHydrated || isBackendActive()) {
+    return Array.isArray(memoryStore[key]) ? memoryStore[key] : [];
+  }
   try {
     const raw = localStorage.getItem(KEYS[key]);
     return raw ? JSON.parse(raw) : [];
@@ -48,7 +97,14 @@ function readAll(key) {
 }
 
 function writeAll(key, data) {
-  localStorage.setItem(KEYS[key], JSON.stringify(data));
+  memoryStore[key] = data;
+  if (!isBackendActive()) {
+    try {
+      localStorage.setItem(KEYS[key], JSON.stringify(data));
+    } catch {
+      // ignore storage limits
+    }
+  }
   emit(key);
 }
 
@@ -2634,7 +2690,20 @@ export function generateSecurePassword() {
   return `Shreeji@${randomPart}`;
 }
 
-export function addStaffMember(data) {
+export async function addStaffMember(data) {
+  if (isBackendActive()) {
+    const { staff } = await apiPost("/staff", data);
+    const withOneTimePass = {
+      ...staff,
+      password: staff.generatedPassword || data.password || "",
+    };
+    const users = readAll("users").filter((u) => u.id !== withOneTimePass.id);
+    users.push(withOneTimePass);
+    writeAll("users", users);
+    await syncPortalFromBackend();
+    return withOneTimePass;
+  }
+
   const users = readAll("users");
   const cleanEmail = (data.email || "").trim().toLowerCase();
   const cleanId = (data.staffId || "").trim();
@@ -2679,7 +2748,24 @@ export function addStaffMember(data) {
   return newStaff;
 }
 
-export function updateStaffMember(staffId, updates) {
+export async function updateStaffMember(staffId, updates) {
+  if (isBackendActive()) {
+    const { staff } = await apiPut(`/staff/${encodeURIComponent(staffId)}`, updates);
+    await syncPortalFromBackend();
+    const activeSession = getSession();
+    if (activeSession && activeSession.id === staff.id) {
+      setSession({
+        ...activeSession,
+        name: staff.name,
+        email: staff.email,
+        staffId: staff.staffId,
+      });
+    }
+    return {
+      ...staff,
+      ...(updates.password ? { password: updates.password } : {}),
+    };
+  }
   const users = readAll("users");
   const idx = users.findIndex(
     (u) => u.role === "staff" && (u.staffId === staffId || u.id === staffId)
@@ -2770,7 +2856,12 @@ export function updateStaffMember(staffId, updates) {
   return users[idx];
 }
 
-export function deleteStaffMember(staffId) {
+export async function deleteStaffMember(staffId) {
+  if (isBackendActive()) {
+    await apiDelete(`/staff/${encodeURIComponent(staffId)}`);
+    await syncPortalFromBackend();
+    return true;
+  }
   const users = readAll("users");
   const toDelete = users.find(
     (u) => u.role === "staff" && (u.staffId === staffId || u.id === staffId)
@@ -2807,7 +2898,14 @@ export function getStaffAttendanceForDate(dateStr) {
   return all.filter((r) => r.date === dateStr);
 }
 
-export function saveStaffAttendanceRecord(record) {
+export async function saveStaffAttendanceRecord(record) {
+  if (isBackendActive()) {
+    const { record: saved } = await apiPut("/staff-attendance", record);
+    const all = readAll("staffAttendance").filter((r) => r.id !== saved.id);
+    all.push(saved);
+    writeAll("staffAttendance", all);
+    return saved;
+  }
   const all = readAll("staffAttendance");
   const idx = all.findIndex(
     (r) => r.date === record.date && (r.staffId === record.staffId || r.staffMemberId === record.staffMemberId)
@@ -2821,7 +2919,13 @@ export function saveStaffAttendanceRecord(record) {
   return Promise.resolve();
 }
 
-export function saveBulkStaffAttendance(dateStr, recordsList) {
+export async function saveBulkStaffAttendance(dateStr, recordsList) {
+  if (isBackendActive()) {
+    const { records } = await apiPut("/staff-attendance/bulk", { date: dateStr, records: recordsList });
+    const filtered = readAll("staffAttendance").filter((r) => r.date !== dateStr);
+    writeAll("staffAttendance", [...filtered, ...(records || [])]);
+    return records || [];
+  }
   const all = readAll("staffAttendance");
   const filtered = all.filter((r) => r.date !== dateStr);
   const toAdd = recordsList.map((rec) => ({
@@ -3010,7 +3114,23 @@ export function getAllUsers() {
 // Creates a new login (or updates an existing one if `id` is passed) and
 // returns the user id — use this id as a student/teacher record's `uid` field
 // to link their profile data to their login.
-export function upsertUser({ id, email, password, role, name, institute, studentId, rollNumber, staffId, adminId }) {
+export async function upsertUser({ id, email, password, role, name, institute, studentId, rollNumber, staffId, adminId }) {
+  if (isBackendActive()) {
+    const res = await apiPost("/users/upsert", {
+      id,
+      email,
+      password,
+      role,
+      name,
+      institute,
+      studentId,
+      rollNumber,
+      staffId,
+      adminId,
+    });
+    await syncPortalFromBackend();
+    return res.id;
+  }
   const users = readAll("users");
   if (id) {
     const idx = users.findIndex((u) => u.id === id);
@@ -3063,7 +3183,12 @@ export function upsertUser({ id, email, password, role, name, institute, student
   return Promise.resolve(newId);
 }
 
-export function deleteUser(id) {
+export async function deleteUser(id) {
+  if (isBackendActive()) {
+    await apiDelete(`/users/${encodeURIComponent(id)}`);
+    writeAll("users", readAll("users").filter((u) => u.id !== id));
+    return;
+  }
   writeAll("users", readAll("users").filter((u) => u.id !== id));
   return Promise.resolve();
 }
@@ -3177,7 +3302,7 @@ export function watchAllCredentialAccounts(callback) {
   };
 }
 
-export function updateUserCredentials({
+export async function updateUserCredentials({
   userId,
   studentRecordId,
   role = "student",
@@ -3187,6 +3312,35 @@ export function updateUserCredentials({
   password,
   name,
 }) {
+  if (isBackendActive()) {
+    const res = await apiPost("/credentials/update", {
+      userId,
+      studentRecordId,
+      role,
+      loginId,
+      email,
+      rollNumber,
+      password,
+      name,
+    });
+    if (res.token) {
+      setAuthToken(res.token);
+    }
+    const activeSession = getSession();
+    if (activeSession && res.user && activeSession.id === res.user.id) {
+      setSession({
+        ...activeSession,
+        name: res.user.name,
+        email: res.user.email,
+        adminId: res.user.adminId,
+        staffId: res.user.staffId,
+        studentId: res.user.studentId,
+        rollNumber: res.user.rollNumber,
+      });
+    }
+    await syncPortalFromBackend();
+    return res.user;
+  }
   const users = readAll("users");
   const students = readAll("students");
   const admitted = readAll("admittedStudents");
@@ -3439,14 +3593,27 @@ export function getStudentByUid(uid) {
   return Promise.resolve(student);
 }
 
-export function addStudent(data) {
+export async function addStudent(data) {
+  if (isBackendActive()) {
+    const { student } = await apiPost("/students", data);
+    const students = readAll("students");
+    students.push(student);
+    writeAll("students", students);
+    return student;
+  }
   const students = readAll("students");
   students.push({ id: genId(), ...data, createdAt: Date.now() });
   writeAll("students", students);
   return Promise.resolve();
 }
 
-export function updateStudent(studentId, data) {
+export async function updateStudent(studentId, data) {
+  if (isBackendActive()) {
+    const { student } = await apiPut(`/students/${encodeURIComponent(studentId)}`, data);
+    const students = readAll("students").map((s) => (s.id === studentId ? student : s));
+    writeAll("students", students);
+    return student;
+  }
   const students = readAll("students").map((s) =>
     s.id === studentId ? { ...s, ...data } : s
   );
@@ -3454,7 +3621,12 @@ export function updateStudent(studentId, data) {
   return Promise.resolve();
 }
 
-export function deleteStudent(studentId) {
+export async function deleteStudent(studentId) {
+  if (isBackendActive()) {
+    await apiDelete(`/students/${encodeURIComponent(studentId)}`);
+    writeAll("students", readAll("students").filter((s) => s.id !== studentId));
+    return;
+  }
   writeAll("students", readAll("students").filter((s) => s.id !== studentId));
   return Promise.resolve();
 }
@@ -3478,7 +3650,16 @@ export function watchTimetable(batch, callback) {
   });
 }
 
-export function saveTimetableDay(batch, day, entries) {
+export async function saveTimetableDay(batch, day, entries) {
+  if (isBackendActive()) {
+    const { timetable } = await apiPut("/timetable", { batch, day, entries });
+    const all = readAll("timetable");
+    const idx = all.findIndex((t) => t.batch === batch);
+    if (idx === -1) all.push(timetable);
+    else all[idx] = timetable;
+    writeAll("timetable", all);
+    return;
+  }
   const all = readAll("timetable");
   const idx = all.findIndex((t) => t.batch === batch);
   if (idx === -1) {
@@ -3527,9 +3708,24 @@ export function watchAnnouncements(callback) {
 // targetClass / targetBatch are optional — leave them blank ("") to publish
 // to every student. Set targetClass only to target a whole class (e.g. all of
 // 12th Commerce); set both to target one specific batch within that class.
-export function addAnnouncement({ title, message, category, date, targetClass = "", targetBatch = "", institute }) {
-  const all = readAll("announcements");
+export async function addAnnouncement({ title, message, category, date, targetClass = "", targetBatch = "", institute }) {
   const inst = institute || (targetClass ? getInstituteForGroup(targetClass) : undefined);
+  if (isBackendActive()) {
+    const { announcement } = await apiPost("/announcements", {
+      title,
+      message,
+      category,
+      date,
+      targetClass,
+      targetBatch,
+      institute: inst,
+    });
+    const all = readAll("announcements");
+    all.push(announcement);
+    writeAll("announcements", all);
+    return;
+  }
+  const all = readAll("announcements");
   all.push({
     id: genId(),
     title,
@@ -3545,7 +3741,15 @@ export function addAnnouncement({ title, message, category, date, targetClass = 
   return Promise.resolve();
 }
 
-export function updateAnnouncement(id, data) {
+export async function updateAnnouncement(id, data) {
+  if (isBackendActive()) {
+    const { announcement } = await apiPut(`/announcements/${encodeURIComponent(id)}`, data);
+    writeAll(
+      "announcements",
+      readAll("announcements").map((a) => (a.id === id ? announcement : a))
+    );
+    return;
+  }
   writeAll(
     "announcements",
     readAll("announcements").map((a) => (a.id === id ? { ...a, ...data } : a))
@@ -3553,7 +3757,12 @@ export function updateAnnouncement(id, data) {
   return Promise.resolve();
 }
 
-export function deleteAnnouncement(id) {
+export async function deleteAnnouncement(id) {
+  if (isBackendActive()) {
+    await apiDelete(`/announcements/${encodeURIComponent(id)}`);
+    writeAll("announcements", readAll("announcements").filter((a) => a.id !== id));
+    return;
+  }
   writeAll("announcements", readAll("announcements").filter((a) => a.id !== id));
   return Promise.resolve();
 }
@@ -3586,6 +3795,16 @@ export function announcementAppliesToStudent(announcement, student) {
 // publish an announcement, add/edit/delete a fee record) gets logged here so
 // there's a record of which staff member made which change and when.
 export function logActivity({ staffId, staffName, institute, message }) {
+  if (isBackendActive()) {
+    apiPost("/activity-log", { staffId, staffName, institute, message })
+      .then(({ entry }) => {
+        const all = readAll("activityLog");
+        all.push(entry);
+        writeAll("activityLog", all);
+      })
+      .catch(() => {});
+    return Promise.resolve();
+  }
   const all = readAll("activityLog");
   all.push({
     id: genId(),
@@ -3605,13 +3824,31 @@ export function watchActivityLog(callback) {
   );
 }
 
-export function deleteActivityLogEntry(id) {
+export async function deleteActivityLogEntry(id) {
+  if (isBackendActive()) {
+    await apiDelete(`/activity-log/${encodeURIComponent(id)}`);
+    writeAll("activityLog", readAll("activityLog").filter((entry) => entry.id !== id));
+    return;
+  }
   const all = readAll("activityLog");
   writeAll("activityLog", all.filter((entry) => entry.id !== id));
   return Promise.resolve();
 }
 
-export function clearActivityLog(institute) {
+export async function clearActivityLog(institute) {
+  if (isBackendActive()) {
+    const q = institute ? `?institute=${encodeURIComponent(institute)}` : "";
+    await apiDelete(`/activity-log${q}`);
+    if (!institute || institute === "all") {
+      writeAll("activityLog", []);
+    } else {
+      const remaining = readAll("activityLog").filter(
+        (entry) => entry.institute && entry.institute !== institute
+      );
+      writeAll("activityLog", remaining);
+    }
+    return;
+  }
   if (!institute || institute === "all") {
     writeAll("activityLog", []);
   } else {
@@ -3754,7 +3991,22 @@ export function getStudentCourses(student) {
   return [];
 }
 
-export function addFeeRecord({ studentId, term, totalAmount, amountPaid, dueDate, notes = "", installments = [] }) {
+export async function addFeeRecord({ studentId, term, totalAmount, amountPaid, dueDate, notes = "", installments = [] }) {
+  if (isBackendActive()) {
+    const { fee } = await apiPost("/fees", {
+      studentId,
+      term,
+      totalAmount,
+      amountPaid,
+      dueDate,
+      notes,
+      installments,
+    });
+    const all = readAll("fees").filter((f) => f.id !== fee.id);
+    all.push(fee);
+    writeAll("fees", all);
+    return fee;
+  }
   const all = readAll("fees");
   const students = readAll("students");
   const st = students.find((s) => s.id === studentId || s.uid === studentId || s.studentId === studentId);
@@ -3802,7 +4054,15 @@ export function addFeeRecord({ studentId, term, totalAmount, amountPaid, dueDate
   return Promise.resolve(newRecord);
 }
 
-export function updateFeeRecord(id, data) {
+export async function updateFeeRecord(id, data) {
+  if (isBackendActive()) {
+    const { fee } = await apiPut(`/fees/${encodeURIComponent(id)}`, data);
+    writeAll(
+      "fees",
+      readAll("fees").map((f) => (f.id === id ? fee : f))
+    );
+    return fee;
+  }
   const students = readAll("students");
   const all = readAll("fees").map((f) => {
     if (f.id !== id) return f;
@@ -3827,7 +4087,12 @@ export function updateFeeRecord(id, data) {
   return Promise.resolve();
 }
 
-export function deleteFeeRecord(id) {
+export async function deleteFeeRecord(id) {
+  if (isBackendActive()) {
+    await apiDelete(`/fees/${encodeURIComponent(id)}`);
+    writeAll("fees", readAll("fees").filter((f) => f.id !== id));
+    return;
+  }
   writeAll("fees", readAll("fees").filter((f) => f.id !== id));
   return Promise.resolve();
 }
@@ -3862,7 +4127,21 @@ export function getAllResults() {
 // `testName` groups multiple subject scores under one test (e.g. all of
 // "Unit Test 1"'s subject-wise marks share the same testName) so students can
 // browse their marks test-by-test, not just subject-by-subject.
-export function addResult({ studentId, subject, marksObtained, totalMarks, testDate, testName = "" }) {
+export async function addResult({ studentId, subject, marksObtained, totalMarks, testDate, testName = "" }) {
+  if (isBackendActive()) {
+    const { result } = await apiPost("/results", {
+      studentId,
+      subject,
+      marksObtained,
+      totalMarks,
+      testDate,
+      testName,
+    });
+    const all = readAll("results");
+    all.push(result);
+    writeAll("results", all);
+    return result;
+  }
   const all = readAll("results");
   all.push({
     id: genId(),
@@ -3878,7 +4157,15 @@ export function addResult({ studentId, subject, marksObtained, totalMarks, testD
   return Promise.resolve();
 }
 
-export function updateResult(id, data) {
+export async function updateResult(id, data) {
+  if (isBackendActive()) {
+    const { result } = await apiPut(`/results/${encodeURIComponent(id)}`, data);
+    writeAll(
+      "results",
+      readAll("results").map((r) => (r.id === id ? result : r))
+    );
+    return result;
+  }
   const all = readAll("results").map((r) => {
     if (r.id !== id) return r;
     const merged = { ...r, ...data };
@@ -3891,13 +4178,23 @@ export function updateResult(id, data) {
   return Promise.resolve();
 }
 
-export function deleteResult(id) {
+export async function deleteResult(id) {
+  if (isBackendActive()) {
+    await apiDelete(`/results/${encodeURIComponent(id)}`);
+    writeAll("results", readAll("results").filter((r) => r.id !== id));
+    return;
+  }
   writeAll("results", readAll("results").filter((r) => r.id !== id));
   return Promise.resolve();
 }
 
 /** Clear all recorded test results from the results collection */
-export function clearAllResults() {
+export async function clearAllResults() {
+  if (isBackendActive()) {
+    await apiDelete("/results");
+    writeAll("results", []);
+    return;
+  }
   writeAll("results", []);
   localStorage.setItem("shreeji_results_cleared_clean_v1", "true");
   return Promise.resolve();
@@ -3956,7 +4253,14 @@ export function groupResultsByTest(results) {
 
 /* ---------------- ATTENDANCE ---------------- */
 
-export function setAttendance(studentId, date, status, courseSlug) {
+export async function setAttendance(studentId, date, status, courseSlug) {
+  if (isBackendActive()) {
+    const { record } = await apiPut("/attendance", { studentId, date, status, courseSlug });
+    const all = readAll("attendance").filter((a) => a.id !== record.id);
+    all.push(record);
+    writeAll("attendance", all);
+    return record;
+  }
   const all = readAll("attendance");
   const idx = all.findIndex((a) => {
     if (a.studentId !== studentId || a.date !== date) return false;
@@ -4060,11 +4364,10 @@ export function summarizeAttendance(records, { month, year } = {}) {
 export function uploadFile(file, { batch = "general", institute, fileType = "notes" } = {}) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
-      const all = readAll("files");
+    reader.onload = async () => {
       const [classId] = batch.split("::");
       const inst = institute || (batch !== "general" ? getInstituteForGroup(classId) : undefined);
-      all.push({
+      const filePayload = {
         id: genId(),
         title: file.name,
         url: reader.result, // base64 data URL
@@ -4073,7 +4376,23 @@ export function uploadFile(file, { batch = "general", institute, fileType = "not
         fileType: fileType || "notes",
         size: file.size,
         uploadedAt: Date.now(),
-      });
+      };
+
+      if (isBackendActive()) {
+        try {
+          const { file: savedFile } = await apiPost("/files", filePayload);
+          const all = readAll("files");
+          all.push(savedFile);
+          writeAll("files", all);
+          resolve(savedFile.url || reader.result);
+        } catch (err) {
+          reject(err);
+        }
+        return;
+      }
+
+      const all = readAll("files");
+      all.push(filePayload);
       writeAll("files", all);
       resolve(reader.result);
     };
@@ -4088,7 +4407,12 @@ export function watchFiles(callback) {
   });
 }
 
-export function deleteFile(fileDoc) {
+export async function deleteFile(fileDoc) {
+  if (isBackendActive()) {
+    await apiDelete(`/files/${encodeURIComponent(fileDoc.id)}`);
+    writeAll("files", readAll("files").filter((f) => f.id !== fileDoc.id));
+    return;
+  }
   writeAll("files", readAll("files").filter((f) => f.id !== fileDoc.id));
   return Promise.resolve();
 }
@@ -4105,7 +4429,16 @@ export function getAllContactInquiries() {
   return Promise.resolve(readAll("contactInquiries"));
 }
 
-export function addContactInquiry(data) {
+export async function addContactInquiry(data) {
+  if (isBrowserRuntime()) {
+    const { inquiry } = await apiPost("/public/inquiries", data);
+    if (backendHydrated) {
+      const all = readAll("contactInquiries");
+      all.unshift(inquiry);
+      writeAll("contactInquiries", all);
+    }
+    return inquiry;
+  }
   const all = readAll("contactInquiries");
   const inquiry = {
     id: genId(),
@@ -4142,7 +4475,15 @@ export function addContactInquiry(data) {
   return Promise.resolve(inquiry);
 }
 
-export function updateContactInquiryStatus(id, status) {
+export async function updateContactInquiryStatus(id, status) {
+  if (isBackendActive()) {
+    const { inquiry } = await apiPut(`/inquiries/${encodeURIComponent(id)}/status`, { status });
+    writeAll(
+      "contactInquiries",
+      readAll("contactInquiries").map((i) => (i.id === id ? inquiry : i))
+    );
+    return;
+  }
   const all = readAll("contactInquiries");
   const idx = all.findIndex((i) => i.id === id);
   if (idx !== -1) {
@@ -4152,7 +4493,12 @@ export function updateContactInquiryStatus(id, status) {
   return Promise.resolve();
 }
 
-export function deleteContactInquiry(id) {
+export async function deleteContactInquiry(id) {
+  if (isBackendActive()) {
+    await apiDelete(`/inquiries/${encodeURIComponent(id)}`);
+    writeAll("contactInquiries", readAll("contactInquiries").filter((i) => i.id !== id));
+    return;
+  }
   const all = readAll("contactInquiries").filter((i) => i.id !== id);
   writeAll("contactInquiries", all);
   return Promise.resolve();
@@ -4213,7 +4559,14 @@ export function getAllAdmissions() {
   return Promise.resolve(readAll("admissions"));
 }
 
-export function addAdmissionRegistration(data) {
+export async function addAdmissionRegistration(data) {
+  if (isBrowserRuntime()) {
+    const { registration } = await apiPost("/public/registrations", data);
+    if (backendHydrated) {
+      await syncPortalFromBackend();
+    }
+    return registration;
+  }
   const all = readAll("admissions");
   const count = all.length + 1;
   const regDate = data.registrationDate || new Date().toISOString().slice(0, 10);
@@ -4471,7 +4824,15 @@ export function addAdmissionRegistration(data) {
   return Promise.resolve(newRegistration);
 }
 
-export function updateAdmission(id, data) {
+export async function updateAdmission(id, data) {
+  if (isBackendActive()) {
+    const { admission } = await apiPut(`/admissions/${encodeURIComponent(id)}`, data);
+    writeAll(
+      "admissions",
+      readAll("admissions").map((a) => (a.id === id ? admission : a))
+    );
+    return admission;
+  }
   const all = readAll("admissions");
   const idx = all.findIndex((a) => a.id === id);
   if (idx !== -1) {
@@ -4481,7 +4842,12 @@ export function updateAdmission(id, data) {
   return Promise.resolve();
 }
 
-export function deleteAdmission(id) {
+export async function deleteAdmission(id) {
+  if (isBackendActive()) {
+    await apiDelete(`/admissions/${encodeURIComponent(id)}`);
+    writeAll("admissions", readAll("admissions").filter((a) => a.id !== id));
+    return;
+  }
   const all = readAll("admissions").filter((a) => a.id !== id);
   writeAll("admissions", all);
   return Promise.resolve();
@@ -4537,7 +4903,7 @@ export function suggestNextRollNumber(classOrCourseId, students) {
   return `${prefix}${String(maxNum + 1).padStart(3, "0")}`;
 }
 
-export function finalizeAdmission({
+export async function finalizeAdmission({
   registrationId,
   rollNumber,
   batch,
@@ -4548,6 +4914,20 @@ export function finalizeAdmission({
   staffId,
   staffName,
 }) {
+  if (isBackendActive()) {
+    const result = await apiPost(`/admissions/${encodeURIComponent(registrationId)}/finalize`, {
+      rollNumber,
+      batch,
+      section,
+      email,
+      password,
+      totalFee,
+      staffId,
+      staffName,
+    });
+    await syncPortalFromBackend();
+    return result;
+  }
   const registrations = readAll("admissions");
   const reg = registrations.find((r) => r.id === registrationId);
   if (!reg) return Promise.reject(new Error("Registration not found."));
@@ -4713,7 +5093,12 @@ export function finalizeAdmission({
   });
 }
 
-export function createAdmissionAndEnrollStudent(data) {
+export async function createAdmissionAndEnrollStudent(data) {
+  if (isBackendActive()) {
+    const result = await apiPost("/admissions/walk-in", data);
+    await syncPortalFromBackend();
+    return result;
+  }
   const allAdmissions = readAll("admissions");
   const institute = data.institute || "commerce";
   const isComp = institute === "computer";
@@ -5046,14 +5431,24 @@ export function watchRegistrations(callback) {
   });
 }
 
-export function deleteRegistration(id) {
+export async function deleteRegistration(id) {
+  if (isBackendActive()) {
+    await apiDelete(`/admissions/${encodeURIComponent(id)}`);
+    writeAll("admissions", readAll("admissions").filter((r) => r.id !== id));
+    return;
+  }
   const all = readAll("admissions");
   const filtered = all.filter((r) => r.id !== id);
   writeAll("admissions", filtered);
   return Promise.resolve();
 }
 
-export function deleteAdmittedStudent(id) {
+export async function deleteAdmittedStudent(id) {
+  if (isBackendActive()) {
+    await apiDelete(`/admitted-students/${encodeURIComponent(id)}`);
+    await syncPortalFromBackend();
+    return;
+  }
   const all = readAll("admittedStudents");
   const target = all.find((a) => a.id === id);
   const filtered = all.filter((a) => a.id !== id);
@@ -5066,7 +5461,12 @@ export function deleteAdmittedStudent(id) {
   return Promise.resolve();
 }
 
-export function addAdmittedStudent(data) {
+export async function addAdmittedStudent(data) {
+  if (isBackendActive()) {
+    const { admittedStudent } = await apiPost("/admitted-students", data);
+    await syncPortalFromBackend();
+    return admittedStudent;
+  }
   const allAdmitted = readAll("admittedStudents");
   const institute = data.institute || "commerce";
   const isComp = institute === "computer";

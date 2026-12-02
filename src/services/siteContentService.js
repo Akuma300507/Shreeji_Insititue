@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { apiGet, apiPut, apiPost, getAuthToken } from "./apiClient.js";
 import { images } from "../data/images.js";
 import {
   courses as defaultCourses,
@@ -14,6 +15,32 @@ import {
 const STORAGE_KEY = "shreeji_site_content";
 const contentBus = new EventTarget();
 const EVENT_NAME = "shreeji_content_change";
+let serverContentFetched = false;
+let serverFetchPromise = null;
+
+export async function refreshSiteContentFromServer(force = false) {
+  if (!force && serverFetchPromise) return serverFetchPromise;
+  serverFetchPromise = apiGet("/site-content")
+    .then((res) => {
+      serverContentFetched = true;
+      if (res && res.content) {
+        const merged = sanitizeContent(mergeDeep(DEFAULT_SITE_CONTENT, res.content));
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        } catch {
+          // ignore
+        }
+        contentBus.dispatchEvent(new Event(EVENT_NAME));
+        return merged;
+      }
+      return getSiteContent();
+    })
+    .catch((err) => {
+      console.warn("Could not fetch site content from server, using cached content:", err.message);
+      return getSiteContent();
+    });
+  return serverFetchPromise;
+}
 
 export const DEFAULT_SITE_CONTENT = {
   home: {
@@ -455,6 +482,11 @@ export function saveSiteContent(content) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(content));
     contentBus.dispatchEvent(new Event(EVENT_NAME));
+    if (getAuthToken()) {
+      apiPut("/site-content", { content }).catch((err) =>
+        console.error("Failed to sync site content to MongoDB:", err.message)
+      );
+    }
     return true;
   } catch (err) {
     console.error("Failed to save site content:", err);
@@ -462,10 +494,22 @@ export function saveSiteContent(content) {
   }
 }
 
+export async function saveSiteContentToServer(content) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(content));
+  contentBus.dispatchEvent(new Event(EVENT_NAME));
+  await apiPut("/site-content", { content });
+  return true;
+}
+
 export function resetSiteContent() {
   try {
     localStorage.removeItem(STORAGE_KEY);
     contentBus.dispatchEvent(new Event(EVENT_NAME));
+    if (getAuthToken()) {
+      apiPost("/site-content/reset", {}).catch((err) =>
+        console.error("Failed to reset site content in MongoDB:", err.message)
+      );
+    }
     return DEFAULT_SITE_CONTENT;
   } catch {
     return DEFAULT_SITE_CONTENT;
@@ -482,6 +526,9 @@ export function useSiteContent() {
     };
     contentBus.addEventListener(EVENT_NAME, handleUpdate);
     window.addEventListener("storage", handleUpdate);
+    if (!serverContentFetched) {
+      refreshSiteContentFromServer();
+    }
     return () => {
       contentBus.removeEventListener(EVENT_NAME, handleUpdate);
       window.removeEventListener("storage", handleUpdate);
