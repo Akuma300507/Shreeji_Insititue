@@ -138,12 +138,12 @@ export default function RegistrationCommerce() {
   if (submitted) {
     return (
       <PageTransition>
-        <div className="min-h-screen bg-surface-soft flex items-center justify-center px-6 py-12">
+        <div className="min-h-screen bg-surface-soft flex items-center justify-center px-4 sm:px-6 py-10 sm:py-12">
           <motion.div
             initial={{ opacity: 0, scale: 0.9, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-            className="bg-white rounded-lg shadow-elevated p-8 md:p-12 max-w-lg w-full flex flex-col items-center gap-6 text-center"
+            className="bg-white rounded-lg shadow-elevated p-5 sm:p-8 md:p-12 max-w-lg w-full flex flex-col items-center gap-5 sm:gap-6 text-center"
           >
             <motion.div
               initial={{ scale: 0, rotate: -30 }}
@@ -173,7 +173,7 @@ export default function RegistrationCommerce() {
               Welcome to Shreeji Institute, <strong>{form.fullName}</strong>! You have been enrolled in <strong>{batches.find((b) => b.id === form.batchId)?.name || "Commerce Classes"}</strong>. Your Student Portal account and Roll Number are ready.
             </motion.p>
 
-            <div className="grid grid-cols-2 gap-3 w-full">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full">
               {createdApp?.applicationNumber && (
                 <div className="bg-surface-soft border border-surface-border p-3 rounded-md text-left">
                   <span className="text-[11px] text-text-muted uppercase tracking-wider block font-semibold">
@@ -231,17 +231,17 @@ export default function RegistrationCommerce() {
               </div>
             )}
 
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="flex gap-3 flex-wrap justify-center w-full">
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.55 }} className="flex flex-col sm:flex-row gap-3 justify-center w-full">
               <Button
                 as={Link}
-                to={`/login/commerce?email=${encodeURIComponent(createdApp?.generatedCredentials?.email || "")}&password=${encodeURIComponent(createdApp?.generatedCredentials?.password || "")}`}
+                to="/login/commerce"
                 variant="primary"
                 size="lg"
-                className="flex-1 min-w-[200px]"
+                className="w-full sm:flex-1"
               >
                 Log In to Student Portal →
               </Button>
-              <Button as={Link} to="/" variant="secondary" size="lg">
+              <Button as={Link} to="/" variant="secondary" size="lg" className="w-full sm:w-auto">
                 Back to Home
               </Button>
             </motion.div>
@@ -256,23 +256,23 @@ export default function RegistrationCommerce() {
       <div>
         <Navbar />
 
-        <section className="bg-surface-soft px-6 md:px-10 lg:px-20 pt-16 pb-4 text-center flex flex-col items-center gap-3">
-          <span className="text-primary-red text-sm font-semibold tracking-wider">
+        <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 pt-10 sm:pt-16 pb-4 text-center flex flex-col items-center gap-3">
+          <span className="text-primary-red text-xs sm:text-sm font-semibold tracking-wider">
             📘 COMMERCE CLASSES · INSTANT ADMISSION &amp; REGISTRATION
           </span>
-          <h1 className="font-heading font-bold text-3xl lg:text-4xl text-text-heading">
+          <h1 className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl text-text-heading">
             Register for Commerce Classes
           </h1>
-          <p className="text-text-muted text-[15px] max-w-xl">
+          <p className="text-text-muted text-sm sm:text-[15px] max-w-xl">
             Fill in your details below. Your Student Portal account, Official Roll Number, and Class Enrollment will be created automatically.
           </p>
         </section>
 
-        <section className="bg-surface-soft px-6 md:px-10 lg:px-20 py-16 flex justify-center">
+        <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 py-8 sm:py-16 flex justify-center">
           <Reveal
             as="form"
             onSubmit={handleSubmit}
-            className="bg-white rounded-lg shadow-elevated p-8 md:p-12 max-w-[920px] w-full flex flex-col gap-9"
+            className="bg-white rounded-lg shadow-elevated p-5 sm:p-8 md:p-12 max-w-[920px] w-full flex flex-col gap-7 sm:gap-9"
           >
             {/* 1. Personal Information */}
             <div className="flex flex-col gap-5">
@@ -457,7 +457,7 @@ export default function RegistrationCommerce() {
                 variant="primary"
                 size="lg"
                 disabled={submitting}
-                className="flex-1 min-w-[280px]"
+                className="w-full"
               >
                 {submitting ? "Submitting Registration..." : "Submit Registration & Get Application Number"}
               </Button>

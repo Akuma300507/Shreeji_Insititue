@@ -9,11 +9,7 @@ const router = express.Router();
 router.get("/admin-status", async (_req, res) => {
   try {
     const admins = await User.find({ role: "admin" }).select("id email adminId credentialsUpdatedByAdmin");
-    const hasCustomAdmin = admins.some(
-      (a) =>
-        Boolean(a.credentialsUpdatedByAdmin) ||
-        ((a.email || "").toLowerCase() !== "admin@shreeji.com" && (a.adminId || "") !== "ADM-2026-001")
-    );
+    const hasCustomAdmin = admins.length > 0;
     res.json({ hasCustomAdmin });
   } catch (err) {
     res.status(500).json({ error: err.message });

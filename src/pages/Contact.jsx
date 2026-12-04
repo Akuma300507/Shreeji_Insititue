@@ -17,7 +17,7 @@ const defaultContactCards = [
 ];
 
 const Field = ({ label, ...props }) => (
-  <label className="flex flex-col gap-2 flex-1 min-w-[200px]">
+  <label className="flex flex-col gap-2 flex-1 min-w-0 w-full sm:min-w-[200px]">
     <span className="text-[13px] font-medium text-text-heading">{label}</span>
     <input
       className="rounded-sm border border-surface-border px-4 py-3.5 text-sm text-text-heading placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary-red/30"
@@ -119,9 +119,9 @@ export default function Contact() {
       </section>
 
       {/* Form + Map */}
-      <section className="px-6 md:px-10 lg:px-20 py-12">
-        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row gap-12 items-start">
-          <Reveal className="flex-1 w-full bg-surface-soft rounded-lg p-8 md:p-10">
+      <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-10 sm:py-12">
+        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row gap-8 sm:gap-12 items-start">
+          <Reveal className="flex-1 w-full bg-surface-soft rounded-lg p-5 sm:p-8 md:p-10">
             <AnimatePresence mode="wait">
               {submitted ? (
                 <motion.div

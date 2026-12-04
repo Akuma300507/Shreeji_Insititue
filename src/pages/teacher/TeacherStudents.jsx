@@ -1650,9 +1650,10 @@ export default function TeacherStudents() {
                   <span className="text-[13px] font-medium text-text-heading">Login Email</span>
                   <input
                     type="email"
+                    autoComplete="off"
                     value={form.email || ""}
                     onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    placeholder="student@shreeji-computer.com"
+                    placeholder="student@example.com"
                     className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
                   />
                 </label>
@@ -1661,10 +1662,11 @@ export default function TeacherStudents() {
                     {editingId ? "Password (leave blank to keep)" : "Password"}
                   </span>
                   <input
-                    type="text"
+                    type="password"
+                    autoComplete="new-password"
                     value={form.loginPassword || ""}
                     onChange={(e) => setForm({ ...form, loginPassword: e.target.value })}
-                    placeholder={editingId ? "••••••••" : "student123"}
+                    placeholder={editingId ? "Leave blank to keep current" : "Enter portal password"}
                     className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
                   />
                 </label>

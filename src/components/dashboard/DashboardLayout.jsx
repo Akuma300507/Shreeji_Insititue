@@ -191,7 +191,7 @@ export default function DashboardLayout({ role }) {
       {/* ================= MAIN COLUMN ================= */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* ================= TOP HEADER BAR ================= */}
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4 shadow-2xs">
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-3 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4 shadow-2xs">
           {/* Left: Mobile trigger & Breadcrumbs */}
           <div className="flex items-center gap-3">
             <button
@@ -288,7 +288,7 @@ export default function DashboardLayout({ role }) {
         </header>
 
         {/* ================= PAGE OUTLET ================= */}
-        <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 overflow-y-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8 max-w-7xl w-full mx-auto">
           <Outlet />
         </main>
       </div>

@@ -20,6 +20,7 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 import {
   genId,
   hashPassword,
+  generateSecurePassword,
   gradeFor,
   suggestNextRollNumber,
   recordActivityLog,
@@ -192,7 +193,8 @@ router.post("/users/upsert", staffOrAdmin, async (req, res) => {
     }
 
     const newId = genId();
-    const passwordHash = await hashPassword(password || "student123");
+    const initialPassword = String(password || "").trim() || generateSecurePassword();
+    const passwordHash = await hashPassword(initialPassword);
     const created = await User.create({
       id: newId,
       email: cleanEmail,
@@ -302,7 +304,7 @@ router.post("/admissions/:id/finalize", staffOrAdmin, async (req, res) => {
     const cleanEmail = String(email || reg.email || `student_${Date.now()}@shreeji.com`)
       .trim()
       .toLowerCase();
-    const cleanPassword = String(password || "student123").trim();
+    const cleanPassword = String(password || "").trim() || generateSecurePassword();
     const assignedBatch = batch || reg.classOrCourse || (isComp ? "web-development" : "12th-commerce");
     const assignedClassName = getClassLabel(assignedBatch) || reg.className || assignedBatch;
     const assignedSection = section || (isComp ? "Morning" : "A");
@@ -461,7 +463,7 @@ router.post("/admissions/walk-in", staffOrAdmin, async (req, res) => {
     const cleanEmail = String(data.email || `student_${Date.now()}@shreeji.com`)
       .trim()
       .toLowerCase();
-    const cleanPassword = String(data.password || "student123").trim();
+    const cleanPassword = String(data.password || "").trim() || generateSecurePassword();
     const status = data.status || "admitted";
     const isEnrolling = status === "admitted" || status === "finalized";
 

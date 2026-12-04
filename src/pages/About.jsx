@@ -59,20 +59,20 @@ export default function About() {
       </motion.section>
 
       {/* Introduction */}
-      <section className="px-6 md:px-10 lg:px-20 py-20 lg:py-28">
-        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-16">
+      <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
+        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-10 sm:gap-16">
           <Reveal className="flex-1 w-full" y={40}>
             <img
               src={intro.image || images.aboutIntro}
               alt="Shreeji Institute campus"
-              className="w-full h-[380px] lg:h-[440px] rounded-lg object-cover"
+              className="w-full h-[250px] sm:h-[380px] lg:h-[440px] rounded-lg object-cover"
             />
           </Reveal>
-          <Reveal className="flex-1 flex flex-col gap-5" delay={0.15}>
-            <span className="text-primary-red text-sm font-semibold tracking-wider">
+          <Reveal className="flex-1 flex flex-col gap-4 sm:gap-5" delay={0.15}>
+            <span className="text-primary-red text-xs sm:text-sm font-semibold tracking-wider">
               {intro.badge || "WHO WE ARE"}
             </span>
-            <h2 className="font-heading font-bold text-3xl lg:text-4xl">
+            <h2 className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl">
               {intro.heading || "Practical Education for Real-World Success"}
             </h2>
             <p className="text-text-body leading-relaxed">
@@ -88,13 +88,13 @@ export default function About() {
       </section>
 
       {/* Vision Mission Values */}
-      <section className="px-6 md:px-10 lg:px-20 pb-20 lg:pb-28">
-        <Stagger className="max-w-[1280px] mx-auto grid grid-cols-1 md:grid-cols-3 gap-7">
+      <section className="px-4 sm:px-6 md:px-10 lg:px-20 pb-14 sm:pb-20 lg:pb-28">
+        <Stagger className="max-w-[1280px] mx-auto grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-7">
           <StaggerItem>
             <motion.div
               whileHover={{ y: -6 }}
               transition={{ type: "spring", stiffness: 300, damping: 20 }}
-              className="bg-primary-red text-white rounded-lg p-9 flex flex-col gap-4 h-full"
+              className="bg-primary-red text-white rounded-lg p-6 sm:p-9 flex flex-col gap-4 h-full"
             >
               <h3 className="font-heading font-semibold text-xl">Our Vision</h3>
               <p className="text-sm text-white/90 leading-relaxed">
@@ -107,7 +107,7 @@ export default function About() {
             <motion.div
               whileHover={{ y: -6 }}
               transition={{ type: "spring", stiffness: 300, damping: 20 }}
-              className="bg-surface-soft rounded-lg p-9 flex flex-col gap-4 h-full"
+              className="bg-surface-soft rounded-lg p-6 sm:p-9 flex flex-col gap-4 h-full"
             >
               <h3 className="font-heading font-semibold text-xl">Our Mission</h3>
               <p className="text-sm text-text-body leading-relaxed">
@@ -120,7 +120,7 @@ export default function About() {
             <motion.div
               whileHover={{ y: -6 }}
               transition={{ type: "spring", stiffness: 300, damping: 20 }}
-              className="bg-surface-soft rounded-lg p-9 flex flex-col gap-4 h-full"
+              className="bg-surface-soft rounded-lg p-6 sm:p-9 flex flex-col gap-4 h-full"
             >
               <h3 className="font-heading font-semibold text-xl">Core Values</h3>
               <p className="text-sm text-text-body leading-relaxed">
@@ -133,22 +133,22 @@ export default function About() {
       </section>
 
       {/* Director's message */}
-      <section className="bg-surface-soft px-6 md:px-10 lg:px-20 py-20 lg:py-24">
-        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-12 lg:gap-16">
+      <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-24">
+        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-8 sm:gap-12 lg:gap-16">
           <Reveal y={40} className="w-full lg:w-[480px] xl:w-[540px] flex-shrink-0">
             <div className="relative w-full rounded-2xl overflow-hidden shadow-elevated border border-surface-border bg-white p-2">
               <img
                 src={director.image || images.directorPortrait}
                 alt={director.name || "Director"}
-                className="w-full h-[380px] sm:h-[460px] lg:h-[520px] rounded-xl object-cover"
+                className="w-full h-[280px] sm:h-[420px] lg:h-[520px] rounded-xl object-cover"
               />
             </div>
           </Reveal>
-          <Reveal className="flex flex-col gap-6 flex-1" delay={0.15}>
-            <span className="text-primary-red font-heading font-bold text-6xl leading-none">
+          <Reveal className="flex flex-col gap-5 sm:gap-6 flex-1" delay={0.15}>
+            <span className="text-primary-red font-heading font-bold text-5xl sm:text-6xl leading-none">
               “
             </span>
-            <p className="font-heading font-semibold text-2xl lg:text-[28px] leading-snug text-text-heading">
+            <p className="font-heading font-semibold text-xl sm:text-2xl lg:text-[28px] leading-snug text-text-heading">
               {director.quote ||
                 "Our mission has never been to just teach subjects — it's to build confident, capable professionals ready to lead in a fast-changing world."}
             </p>

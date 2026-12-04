@@ -56,24 +56,24 @@ export default function CourseDetail() {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.6 }}
-        className="bg-primary-darkred px-6 md:px-10 lg:px-20 py-14 flex flex-col gap-5"
+        className="bg-primary-darkred px-4 sm:px-6 md:px-10 lg:px-20 py-10 sm:py-14 flex flex-col gap-5"
       >
         <div className="max-w-[1280px] mx-auto w-full flex flex-col gap-5">
-          <span className="text-white/60 text-[13px]">
+          <span className="text-white/60 text-xs sm:text-[13px] truncate">
             Home&nbsp;&nbsp;/&nbsp;&nbsp;Courses&nbsp;&nbsp;/&nbsp;&nbsp;{course.name}
           </span>
-          <div className="flex flex-col lg:flex-row items-center gap-10 justify-between">
+          <div className="flex flex-col lg:flex-row items-center gap-8 sm:gap-10 justify-between">
             <motion.div
               initial={{ opacity: 0, x: -24 }}
               animate={{ opacity: 1, x: 0 }}
               transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 flex flex-col gap-4 max-w-xl"
+              className="flex-1 flex flex-col gap-4 max-w-xl w-full"
             >
-              <h1 className="font-heading font-bold text-3xl lg:text-5xl text-white">
+              <h1 className="font-heading font-bold text-2xl sm:text-3xl lg:text-5xl text-white">
                 {course.tagline}
               </h1>
-              <p className="text-white/85 leading-relaxed">{course.desc}</p>
-              <div className="flex gap-6 mt-2">
+              <p className="text-white/85 text-sm sm:text-base leading-relaxed">{course.desc}</p>
+              <div className="flex flex-wrap gap-6 mt-2">
                 {[
                   ["Duration", course.duration],
                   ["Rating", `${course.rating} ★`],
@@ -91,17 +91,17 @@ export default function CourseDetail() {
               initial={{ opacity: 0, scale: 0.92, x: 24 }}
               animate={{ opacity: 1, scale: 1, x: 0 }}
               transition={{ duration: 0.6, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="w-full lg:w-[440px] h-[260px] lg:h-[300px] rounded-lg object-cover flex-shrink-0"
+              className="w-full lg:w-[440px] h-[210px] sm:h-[260px] lg:h-[300px] rounded-lg object-cover flex-shrink-0"
             />
           </div>
         </div>
       </motion.section>
 
       {/* Body */}
-      <section className="px-6 md:px-10 lg:px-20 py-16">
-        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row gap-14 items-start">
+      <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-10 sm:py-16">
+        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row gap-10 lg:gap-14 items-start">
           {/* Left column */}
-          <div className="flex-1 flex flex-col gap-14 w-full">
+          <div className="flex-1 flex flex-col gap-10 sm:gap-14 w-full min-w-0">
             <Reveal className="flex flex-col gap-4">
               <h2 className="font-heading font-semibold text-2xl">Course Overview</h2>
               <p className="text-text-body leading-relaxed">{course.overview}</p>
@@ -115,12 +115,12 @@ export default function CourseDetail() {
                     <motion.div
                       whileHover={{ x: 6 }}
                       transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                      className="flex items-center gap-4 bg-surface-soft rounded-md px-5 py-4"
+                      className="flex items-start sm:items-center gap-3 sm:gap-4 bg-surface-soft rounded-md px-4 sm:px-5 py-3.5 sm:py-4"
                     >
-                      <span className="bg-primary-lightred text-primary-red text-xs font-semibold rounded-pill px-3 py-1.5">
+                      <span className="bg-primary-lightred text-primary-red text-xs font-semibold rounded-pill px-3 py-1.5 shrink-0 whitespace-nowrap">
                         Module {i + 1}
                       </span>
-                      <span className="font-medium text-[15px] text-text-heading">{mod}</span>
+                      <span className="font-medium text-sm sm:text-[15px] text-text-heading">{mod}</span>
                     </motion.div>
                   </StaggerItem>
                 ))}
@@ -146,7 +146,7 @@ export default function CourseDetail() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
             whileHover={{ y: -4 }}
-            className="w-full lg:w-[360px] flex-shrink-0 border border-surface-border rounded-lg shadow-elevated bg-white p-7 flex flex-col gap-5 lg:sticky lg:top-24"
+            className="w-full lg:w-[360px] flex-shrink-0 border border-surface-border rounded-lg shadow-elevated bg-white p-5 sm:p-7 flex flex-col gap-5 lg:sticky lg:top-24"
           >
             <div className="flex flex-col gap-1 pb-1 border-b border-surface-border">
               <span className="font-heading font-bold text-2xl text-text-heading">

@@ -64,8 +64,8 @@ export default function CommerceClasses() {
         </motion.section>
 
         {/* Result stat strip */}
-        <section className="bg-primary-red px-6 md:px-10 lg:px-20 py-10">
-          <div className="max-w-[1280px] mx-auto flex flex-wrap justify-around gap-8 text-center">
+        <section className="bg-primary-red px-4 sm:px-6 md:px-10 lg:px-20 py-8 sm:py-10">
+          <div className="max-w-[1280px] mx-auto grid grid-cols-2 sm:flex sm:flex-wrap justify-around gap-5 sm:gap-8 text-center">
             {stats.map((st, i) => (
               <Reveal key={st.label || i} delay={i * 0.1}>
                 <AnimatedCounter
@@ -79,18 +79,18 @@ export default function CommerceClasses() {
         </section>
 
         {/* Batches */}
-        <section className="px-6 md:px-10 lg:px-20 py-20 lg:py-28">
-          <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-14">
-            <Reveal className="text-center flex flex-col gap-4">
-              <span className="text-primary-red text-sm font-semibold tracking-wider">
+        <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
+          <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-10 sm:gap-14">
+            <Reveal className="text-center flex flex-col gap-3 sm:gap-4">
+              <span className="text-primary-red text-xs sm:text-sm font-semibold tracking-wider">
                 BATCHES
               </span>
-              <h2 className="font-heading font-bold text-3xl lg:text-4xl">
+              <h2 className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl">
                 Choose Your Batch
               </h2>
             </Reveal>
 
-            <Stagger className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full">
+            <Stagger className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8 w-full">
               {batches.map((batch) => {
                 const subList = Array.isArray(batch.subjects)
                   ? batch.subjects
@@ -113,7 +113,7 @@ export default function CommerceClasses() {
                     <motion.div
                       whileHover={{ y: -6 }}
                       transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                      className="bg-surface-soft rounded-lg shadow-card hover:shadow-soft p-8 flex flex-col gap-5 h-full"
+                      className="bg-surface-soft rounded-lg shadow-card hover:shadow-soft p-5 sm:p-8 flex flex-col gap-5 h-full"
                     >
                       <div className="flex items-start justify-between gap-4">
                         <div>
@@ -169,7 +169,7 @@ export default function CommerceClasses() {
         </section>
 
         {/* Toppers */}
-        <section className="bg-surface-soft px-6 md:px-10 lg:px-20 py-20 lg:py-28">
+        <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
           <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-14">
             <Reveal className="text-center flex flex-col gap-4">
               <span className="text-primary-red text-sm font-semibold tracking-wider">
@@ -208,7 +208,7 @@ export default function CommerceClasses() {
         </section>
 
         {/* Faculty */}
-        <section className="px-6 md:px-10 lg:px-20 py-20 lg:py-28">
+        <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
           <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-14">
             <Reveal className="text-center flex flex-col gap-4">
               <span className="text-primary-red text-sm font-semibold tracking-wider">
@@ -242,8 +242,8 @@ export default function CommerceClasses() {
         </section>
 
         {/* What's included */}
-        <section className="bg-primary-darkred px-6 md:px-10 lg:px-20 py-20">
-          <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-16">
+        <section className="bg-primary-darkred px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20">
+          <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-10 lg:gap-16">
             <Reveal className="flex-1 flex flex-col gap-5">
               <span className="text-primary-lightred text-sm font-semibold tracking-wider">
                 {whatsIncluded.badge || "WHAT'S INCLUDED"}

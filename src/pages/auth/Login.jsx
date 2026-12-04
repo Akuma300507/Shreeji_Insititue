@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Navigate, useNavigate, useParams, useSearchParams, Link } from "react-router-dom";
+import { Navigate, useNavigate, useParams, Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../../components/Navbar.jsx";
 import Button from "../../components/Button.jsx";
@@ -12,9 +12,8 @@ export default function Login() {
   const institute = institutes.find((i) => i.id === instituteId);
   const { user, profile, loading, login, error } = useAuth();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const [email, setEmail] = useState(() => searchParams.get("email") || "");
-  const [password, setPassword] = useState(() => searchParams.get("password") || "");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   // Unknown/missing institute in the URL — send back to the picker.
@@ -36,31 +35,18 @@ export default function Login() {
     if (ok) navigate("/portal-redirect");
   };
 
-  const isComp = institute.id === "computer";
-  const demoStudentId = isComp ? "STU-COMP-2026-001" : "STU-COMM-2026-001";
-  const demoEmail = isComp ? "student@shreeji-computer.com" : "student@shreeji.com";
-
-  const fillDemoId = () => {
-    setEmail(demoStudentId);
-    setPassword("student123");
-  };
-
-  const fillDemoEmail = () => {
-    setEmail(demoEmail);
-    setPassword("student123");
-  };
-
   return (
     <PageTransition>
       <div>
         <Navbar />
-        <section className="bg-surface-soft min-h-[70vh] flex items-center justify-center px-6 py-16">
+        <section className="bg-surface-soft min-h-[75vh] flex items-center justify-center px-4 sm:px-6 py-12 sm:py-16">
           <motion.form
             onSubmit={handleSubmit}
+            autoComplete="off"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-            className="bg-white rounded-lg shadow-elevated p-10 max-w-md w-full flex flex-col gap-5"
+            className="bg-white rounded-lg shadow-elevated p-6 sm:p-8 md:p-10 max-w-md w-full flex flex-col gap-5 border border-surface-border"
           >
             <div className="text-center flex flex-col gap-2 mb-2">
               <span className="text-primary-red text-sm font-semibold tracking-wider">
@@ -68,22 +54,22 @@ export default function Login() {
               </span>
               <h1 className="font-heading font-bold text-2xl text-text-heading">Student Sign In</h1>
               <p className="text-text-muted text-sm">
-                For {institute.name} students. Sign in using your Student ID or registered Email.
+                For {institute.name} students. Sign in using your Student ID, Roll Number, or Email.
               </p>
             </div>
 
             <label className="flex flex-col gap-2">
-              <span className="text-[13px] font-medium text-text-heading">Student ID or Email</span>
+              <span className="text-[13px] font-medium text-text-heading">
+                Student ID, Roll No or Email
+              </span>
               <input
                 type="text"
+                name="student_identifier"
+                autoComplete="off"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder={
-                  isComp
-                    ? "e.g. STU-COMP-2026-001 or student@shreeji-computer.com"
-                    : "e.g. STU-COMM-2026-001 or student@shreeji.com"
-                }
+                placeholder="Enter Student ID or Email"
                 className="rounded-sm border border-surface-border px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30 font-medium"
               />
             </label>
@@ -92,59 +78,27 @@ export default function Login() {
               <span className="text-[13px] font-medium text-text-heading">Password</span>
               <input
                 type="password"
+                name="student_password"
+                autoComplete="new-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Enter password"
                 className="rounded-sm border border-surface-border px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
               />
             </label>
 
             {error && (
-              <div className="text-sm text-primary-red bg-primary-lightred rounded-sm px-4 py-3">
+              <div className="text-sm text-primary-red bg-primary-lightred rounded-sm px-4 py-3 border border-primary-red/20">
                 {error}
               </div>
             )}
 
-            <Button type="submit" variant="primary" size="lg" disabled={submitting}>
+            <Button type="submit" variant="primary" size="lg" disabled={submitting} className="w-full">
               {submitting ? "Signing in..." : "Sign In"}
             </Button>
 
-            <div className="bg-surface-soft rounded-md p-4 flex flex-col gap-2.5 text-center border border-surface-border">
-              <span className="text-xs font-semibold text-text-muted tracking-wide">
-                DEMO STUDENT ACCOUNTS (Click to autofill)
-              </span>
-              <div className="flex flex-wrap gap-2 justify-center">
-                <button
-                  type="button"
-                  onClick={fillDemoId}
-                  className="text-xs font-semibold text-primary-red bg-white border border-primary-red/30 hover:border-primary-red rounded-pill px-3 py-1.5 shadow-2xs hover:bg-primary-lightred transition-colors flex items-center gap-1"
-                >
-                  <span>🆔</span>
-                  <span>Student ID ({demoStudentId})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={fillDemoEmail}
-                  className="text-xs font-semibold text-text-heading bg-white border border-surface-border hover:border-text-heading rounded-pill px-3 py-1.5 shadow-2xs hover:bg-surface-soft transition-colors flex items-center gap-1"
-                >
-                  <span>✉️</span>
-                  <span>Email ({demoEmail})</span>
-                </button>
-              </div>
-              <span className="text-[11px] text-text-muted">Password: <strong className="text-text-heading">student123</strong></span>
-              {isComp ? (
-                <span className="text-[11px] text-brand-blue font-semibold bg-blue-50 px-2.5 py-1 rounded border border-blue-200">
-                  Demo Student: Riya Mehta (Enrolled in 2 Courses: Web Development &amp; Python Programming)
-                </span>
-              ) : (
-                <span className="text-[11px] text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200">
-                  Demo Student: Aarav Patel (12th Commerce GSEB)
-                </span>
-              )}
-            </div>
-
-            <p className="text-xs text-text-muted text-center leading-relaxed">
+            <p className="text-xs text-text-muted text-center leading-relaxed pt-1">
               Wrong portal?{" "}
               <Link to="/login" className="text-primary-red font-medium hover:underline">
                 Choose a different class

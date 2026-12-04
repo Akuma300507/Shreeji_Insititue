@@ -36,10 +36,10 @@ export default function Home() {
       <Navbar />
 
       {/* Hero */}
-      <section className="bg-surface-soft px-6 md:px-10 lg:px-20 py-16 lg:py-24 overflow-hidden">
-        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-12">
+      <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 py-10 sm:py-16 lg:py-24 overflow-hidden">
+        <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-8 sm:gap-12">
           <motion.div
-            className="flex-1 flex flex-col gap-7"
+            className="flex-1 flex flex-col gap-5 sm:gap-7 w-full"
             initial="hidden"
             animate="show"
             variants={{
@@ -50,21 +50,21 @@ export default function Home() {
             <motion.span
               variants={{ hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0 } }}
               transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="self-start bg-primary-lightred text-primary-red text-[13px] font-semibold rounded-pill px-4 py-2"
+              className="self-start bg-primary-lightred text-primary-red text-xs sm:text-[13px] font-semibold rounded-pill px-3.5 sm:px-4 py-1.5 sm:py-2"
             >
               {hero.badge || "★ Shaping Careers Since 2010"}
             </motion.span>
             <motion.h1
               variants={{ hidden: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0 } }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              className="font-heading font-bold text-4xl lg:text-6xl leading-tight text-text-heading"
+              className="font-heading font-bold text-3xl sm:text-4xl lg:text-6xl leading-tight text-text-heading"
             >
               {hero.title || "Build Your Future With Skills That Matter"}
             </motion.h1>
             <motion.p
               variants={{ hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0 } }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              className="text-lg text-text-body leading-relaxed max-w-xl"
+              className="text-base sm:text-lg text-text-body leading-relaxed max-w-xl"
             >
               {hero.description ||
                 "Shreeji Institute blends industry-driven curriculum, expert mentorship, and hands-on training to turn ambition into real, career-ready expertise."}
@@ -72,28 +72,28 @@ export default function Home() {
             <motion.div
               variants={{ hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0 } }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              className="flex flex-wrap items-center gap-3.5"
+              className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 sm:gap-3.5 w-full"
             >
-              <Button as={Link} to="/register/computer" variant="primary" size="md">
+              <Button as={Link} to="/register/computer" variant="primary" size="md" className="w-full sm:w-auto">
                 Register for Computer Courses
               </Button>
-              <Button as={Link} to="/register/commerce" variant="secondary" size="md">
+              <Button as={Link} to="/register/commerce" variant="secondary" size="md" className="w-full sm:w-auto">
                 Register for Commerce Classes
               </Button>
             </motion.div>
             <motion.div
               variants={{ hidden: { opacity: 0, y: 20 }, show: { opacity: 1, y: 0 } }}
               transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-              className="flex gap-8"
+              className="flex flex-wrap gap-6 sm:gap-8"
             >
               {(stats.length > 0 ? stats.slice(0, 3) : [["12,000+", "Students Trained"], ["15+", "Years of Excellence"], ["25+", "Expert Faculty"]]).map(
                 ([num, label]) => (
                   <div key={label}>
                     <AnimatedCounter
                       value={num}
-                      className="font-heading font-bold text-2xl text-primary-red block"
+                      className="font-heading font-bold text-xl sm:text-2xl text-primary-red block"
                     />
-                    <div className="text-[13px] text-text-muted">{label}</div>
+                    <div className="text-xs sm:text-[13px] text-text-muted">{label}</div>
                   </div>
                 )
               )}
@@ -108,7 +108,7 @@ export default function Home() {
             <motion.img
               src={hero.bannerImage || images.heroBanner}
               alt="Students at Shreeji Institute"
-              className="w-full h-[420px] lg:h-[520px] rounded-lg object-cover shadow-elevated"
+              className="w-full h-[240px] sm:h-[360px] lg:h-[520px] rounded-lg object-cover shadow-elevated"
               animate={{ y: [0, -14, 0] }}
               transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
             />
@@ -117,28 +117,28 @@ export default function Home() {
       </section>
 
       {/* Why Choose Us */}
-      <section className="px-6 md:px-10 lg:px-20 py-20 lg:py-28">
-        <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-14">
-          <Reveal className="text-center flex flex-col gap-4">
-            <span className="text-primary-red text-sm font-semibold tracking-wider">
+      <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
+        <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-10 sm:gap-14">
+          <Reveal className="text-center flex flex-col gap-3 sm:gap-4">
+            <span className="text-primary-red text-xs sm:text-sm font-semibold tracking-wider">
               WHY CHOOSE US
             </span>
-            <h2 className="font-heading font-bold text-3xl lg:text-4xl">
+            <h2 className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl">
               Excellence Built Into Every Detail
             </h2>
           </Reveal>
-          <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-7 w-full">
+          <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-7 w-full">
             {whyItems.map(([title, desc]) => (
               <StaggerItem key={title}>
                 <motion.div
                   whileHover={{ y: -8 }}
                   transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                  className="bg-surface-soft rounded-lg shadow-card hover:shadow-soft p-8 flex flex-col gap-3.5 h-full"
+                  className="bg-surface-soft rounded-lg shadow-card hover:shadow-soft p-6 sm:p-8 flex flex-col gap-3.5 h-full"
                 >
                   <motion.div
                     whileHover={{ rotate: 8, scale: 1.08 }}
                     transition={{ type: "spring", stiffness: 300, damping: 15 }}
-                    className="w-13 h-13 rounded-md bg-primary-red flex items-center justify-center"
+                    className="w-12 h-12 sm:w-13 sm:h-13 rounded-md bg-primary-red flex items-center justify-center"
                   >
                     <div className="w-5 h-5 rounded-full bg-white" />
                   </motion.div>
@@ -152,50 +152,50 @@ export default function Home() {
       </section>
 
       {/* Statistics */}
-      <section className="bg-primary-darkred px-6 md:px-10 lg:px-20 py-16">
-        <div className="max-w-[1280px] mx-auto flex flex-wrap justify-between gap-8">
+      <section className="bg-primary-darkred px-4 sm:px-6 md:px-10 lg:px-20 py-12 sm:py-16">
+        <div className="max-w-[1280px] mx-auto grid grid-cols-2 sm:flex sm:flex-wrap justify-between gap-6 sm:gap-8">
           {stats.map(([num, label], i) => (
             <Reveal key={label} delay={i * 0.08} className="text-center">
               <AnimatedCounter
                 value={num}
-                className="font-heading font-bold text-4xl text-white block"
+                className="font-heading font-bold text-3xl sm:text-4xl text-white block"
               />
-              <div className="text-white/75 text-[15px] mt-1.5">{label}</div>
+              <div className="text-white/75 text-xs sm:text-[15px] mt-1.5">{label}</div>
             </Reveal>
           ))}
         </div>
       </section>
 
       {/* Testimonials */}
-      <section className="bg-surface-soft px-6 md:px-10 lg:px-20 py-20 lg:py-28">
-        <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-14">
-          <Reveal className="text-center flex flex-col gap-4">
-            <span className="text-primary-red text-sm font-semibold tracking-wider">
+      <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
+        <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-10 sm:gap-14">
+          <Reveal className="text-center flex flex-col gap-3 sm:gap-4">
+            <span className="text-primary-red text-xs sm:text-sm font-semibold tracking-wider">
               TESTIMONIALS
             </span>
-            <h2 className="font-heading font-bold text-3xl lg:text-4xl">
+            <h2 className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl">
               Stories From Our Students
             </h2>
           </Reveal>
-          <Stagger className="grid grid-cols-1 md:grid-cols-3 gap-7 w-full">
+          <Stagger className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-7 w-full">
             {testimonials.map(([name, role, quote, img]) => (
               <StaggerItem key={name}>
                 <motion.div
                   whileHover={{ y: -6 }}
                   transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                  className="bg-white rounded-lg shadow-card hover:shadow-soft p-8 flex flex-col gap-5 h-full"
+                  className="bg-white rounded-lg shadow-card hover:shadow-soft p-6 sm:p-8 flex flex-col gap-4 sm:gap-5 h-full"
                 >
                   <span className="text-status-gold text-sm">★★★★★</span>
                   <p className="text-[15px] text-text-body leading-relaxed">"{quote}"</p>
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 mt-auto">
                     <img
                       src={img || images.testimonials[name] || `https://picsum.photos/seed/${name}/200/200`}
                       alt={name}
-                      className="w-11 h-11 rounded-full object-cover"
+                      className="w-11 h-11 rounded-full object-cover shrink-0"
                     />
-                    <div>
-                      <div className="font-heading font-semibold text-[15px]">{name}</div>
-                      <div className="text-[13px] text-text-muted">{role}</div>
+                    <div className="min-w-0">
+                      <div className="font-heading font-semibold text-[15px] truncate">{name}</div>
+                      <div className="text-[13px] text-text-muted truncate">{role}</div>
                     </div>
                   </div>
                 </motion.div>
@@ -206,21 +206,21 @@ export default function Home() {
       </section>
 
       {/* Latest Updates */}
-      <section className="px-6 md:px-10 lg:px-20 py-20 lg:py-28">
-        <div className="max-w-[1280px] mx-auto flex flex-col gap-14">
-          <Reveal className="flex items-end justify-between">
-            <div className="flex flex-col gap-4">
-              <span className="text-primary-red text-sm font-semibold tracking-wider">
+      <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
+        <div className="max-w-[1280px] mx-auto flex flex-col gap-10 sm:gap-14">
+          <Reveal className="flex flex-wrap items-end justify-between gap-4">
+            <div className="flex flex-col gap-3 sm:gap-4">
+              <span className="text-primary-red text-xs sm:text-sm font-semibold tracking-wider">
                 LATEST UPDATES
               </span>
-              <h2 className="font-heading font-bold text-3xl lg:text-4xl">
+              <h2 className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl">
                 News & Announcements
               </h2>
             </div>
             <button
               type="button"
               onClick={() => setShowAllNewsModal(true)}
-              className="text-primary-red hover:text-red-700 font-semibold text-[15px] flex items-center gap-1.5 px-3 py-1.5 rounded-full hover:bg-primary-lightred/50 transition-colors cursor-pointer group"
+              className="text-primary-red hover:text-red-700 font-semibold text-sm sm:text-[15px] flex items-center gap-1.5 px-3 py-1.5 rounded-full hover:bg-primary-lightred/50 transition-colors cursor-pointer group shrink-0"
               title="View all announcements"
             >
               <span>View All</span>

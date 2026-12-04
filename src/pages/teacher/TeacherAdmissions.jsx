@@ -944,7 +944,7 @@ export default function TeacherAdmissions() {
                                       handleCopyCredentials({
                                         ...adm,
                                         loginId: adm.email,
-                                        password: adm.generatedCredentials?.password || adm.password || "student123",
+                                        password: adm.generatedCredentials?.password || adm.password || "(Configured in Portal)",
                                         rollNumber: adm.rollNumber || adm.studentId,
                                         totalFees: adm.courseTotalFees || adm.totalFee,
                                         paidFees: adm.paidFees || adm.paidFee,
@@ -2028,7 +2028,7 @@ export default function TeacherAdmissions() {
                   <span className="font-semibold text-text-heading text-xs uppercase tracking-wider block mb-2">
                     Qualifying Examination Record
                   </span>
-                  <div className="border border-surface-border rounded-lg overflow-hidden text-xs">
+                  <div className="border border-surface-border rounded-lg overflow-x-auto text-xs">
                     <table className="w-full">
                       <thead className="bg-surface-soft font-semibold text-text-heading">
                         <tr>
@@ -2131,7 +2131,7 @@ export default function TeacherAdmissions() {
                         ...inspectStudent,
                         loginId: inspectStudent.email,
                         rollNumber: inspectStudent.rollNumber || inspectStudent.studentId,
-                        password: inspectStudent.generatedCredentials?.password || inspectStudent.password || "student123",
+                        password: inspectStudent.generatedCredentials?.password || inspectStudent.password || "(Configured in Portal)",
                         totalFees: inspectStudent.courseTotalFees || inspectStudent.totalFee,
                         paidFees: inspectStudent.paidFees || inspectStudent.paidFee,
                       })

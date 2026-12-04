@@ -1,60 +1,125 @@
-// Mock browser environment
-global.localStorage = {
-  store: {},
-  getItem(k) { return this.store[k] || null; },
-  setItem(k, v) { this.store[k] = String(v); },
-  removeItem(k) { delete this.store[k]; },
-  clear() { this.store = {}; }
+// Set up browser-like localStorage mock before importing offline test store
+const store = {};
+globalThis.localStorage = {
+  getItem: (k) => (k in store ? store[k] : null),
+  setItem: (k, v) => {
+    store[k] = String(v);
+  },
+  removeItem: (k) => {
+    delete store[k];
+  },
+  clear: () => {
+    Object.keys(store).forEach((k) => delete store[k]);
+  },
 };
-global.window = {
-  location: { origin: "http://localhost:5173", reload() {} },
-  localStorage: global.localStorage
-};
 
-async function testAll() {
-  try {
-    const lds = await import("./src/services/localDataService.js");
-    console.log("localDataService loaded successfully.");
+const {
+  seedIfEmpty,
+  findUserByCredentials,
+  getAllUsers,
+  getAllStudents,
+  getAllAdmissions,
+  getAllContactInquiries,
+  addStudent,
+  getStudentByUid,
+  setAttendance,
+  watchAttendanceForStudent,
+  addFeeRecord,
+  watchFeesForStudent,
+  saveTimetableDay,
+  watchTimetableForKeys,
+  watchFiles,
+} = await import("./src/services/localDataService.js");
 
-    // Run seed and migration
-    lds.seedIfEmpty();
-    lds.ensureEnhancedDataMigrated();
-    console.log("seed and migration ran successfully.");
-
-    // Test getStudentByUid with different uids
-    const s1 = await lds.getStudentByUid("demo-student-1");
-    console.log("s1 (Aarav):", s1?.name);
-    const s2 = await lds.getStudentByUid("demo-student-2");
-    console.log("s2 (Riya by demo-student-2):", s2?.name);
-    const s3 = await lds.getStudentByUid("demo-std-2");
-    console.log("s3 (Riya by demo-std-2):", s3?.name);
-    const s4 = await lds.getStudentByUid("STU-COMP-2026-001");
-    console.log("s4 (Riya by studentId):", s4?.name);
-
-    // Test watchAttendanceForStudent
-    lds.watchAttendanceForStudent("demo-student-2", (recs) => {
-      console.log("watchAttendance recs:", recs.length);
-    });
-
-    // Test watchFeesForStudent
-    lds.watchFeesForStudent("demo-student-2", (fees) => {
-      console.log("watchFees count:", fees.length);
-    });
-
-    // Test watchFiles
-    lds.watchFiles((files) => {
-      console.log("watchFiles count:", files.length);
-    });
-
-    // Test watchTimetableForKeys
-    lds.watchTimetableForKeys(["web-development", "python-programming"], (tt) => {
-      console.log("watchTimetable days:", Object.keys(tt.days));
-    });
-
-    console.log("All data service functions executed with NO errors!");
-  } catch (err) {
-    console.error("ERROR IN DATA SERVICE:", err);
+function assert(cond, msg) {
+  if (!cond) {
+    throw new Error(`Assertion failed: ${msg}`);
   }
 }
 
-testAll();
+async function testAll() {
+  // Inject simulated legacy demo localStorage entries to verify clean purge
+  localStorage.setItem("shreeji_students", JSON.stringify([{ id: "demo-student-1", name: "Demo" }]));
+  localStorage.setItem("shreeji_users", JSON.stringify([{ id: "demo-admin-1", adminId: "ADM-2026-001" }]));
+
+  seedIfEmpty();
+
+  // 1. Verify zero demo data remains and ONLY Admin P3 exists
+  const users = await getAllUsers();
+  const students = await getAllStudents();
+  const admissions = await getAllAdmissions();
+  const inquiries = await getAllContactInquiries();
+
+  assert(users.length === 1, `Expected 1 clean admin user, got ${users.length}`);
+  assert(students.length === 0, `Expected 0 seeded students, got ${students.length}`);
+  assert(admissions.length === 0, `Expected 0 seeded admissions, got ${admissions.length}`);
+  assert(inquiries.length === 0, `Expected 0 seeded inquiries, got ${inquiries.length}`);
+
+  // 2. Verify Admin P3 authentication works and legacy demo credentials fail
+  const adminOk = findUserByCredentials("P3", "pragnesh@123");
+  assert(adminOk && adminOk.role === "admin" && adminOk.adminId === "P3", "Admin P3 login failed");
+  assert(findUserByCredentials("P3", "admin123") === null, "Wrong password should fail");
+  assert(findUserByCredentials("ADM-2026-001", "admin123") === null, "Legacy demo admin should fail");
+  assert(findUserByCredentials("STU-COMP-2026-001", "student123") === null, "Legacy demo student should fail");
+
+  // 3. Verify creating a student, attendance, fee record, and timetable works cleanly
+  await addStudent({
+    uid: "stu-test-1",
+    studentId: "STU-2026-101",
+    name: "Test Student",
+    institute: "computer",
+    courses: ["ccc"],
+    course: "ccc",
+    batch: "Morning",
+  });
+
+  const fetched = await getStudentByUid("stu-test-1");
+  assert(fetched && fetched.studentId === "STU-2026-101", "Student lookup failed");
+
+  await setAttendance("stu-test-1", "2026-07-01", "present", "ccc");
+  await addFeeRecord({
+    studentId: "stu-test-1",
+    term: "Course Fee",
+    totalAmount: 5000,
+    amountPaid: 2000,
+    dueDate: "2026-08-01",
+  });
+  await saveTimetableDay("ccc", "Monday", [{ time: "09:00 AM", subject: "CCC Practical" }]);
+
+  let attCount = 0;
+  let feeCount = 0;
+  let ttEntries = 0;
+  let fileCount = -1;
+
+  watchAttendanceForStudent("stu-test-1", (list) => {
+    attCount = list.length;
+  }, "ccc");
+  watchFeesForStudent("stu-test-1", (list) => {
+    feeCount = list.length;
+  });
+  watchTimetableForKeys(["ccc"], (tt) => {
+    ttEntries = (tt?.days?.Monday || []).length;
+  });
+  watchFiles((list) => {
+    fileCount = list.length;
+  });
+
+  assert(attCount === 1, `Expected 1 attendance record, got ${attCount}`);
+  assert(feeCount === 1, `Expected 1 fee record, got ${feeCount}`);
+  assert(ttEntries === 1, `Expected 1 timetable entry, got ${ttEntries}`);
+  assert(fileCount === 0, `Expected 0 files, got ${fileCount}`);
+
+  console.log("ALL RUNTIME CHECKS PASSED:", {
+    adminId: adminOk.adminId,
+    users: users.length,
+    students: (await getAllStudents()).length,
+    attendance: attCount,
+    fees: feeCount,
+    timetableMonday: ttEntries,
+  });
+}
+
+testAll().catch((err) => {
+  console.error("RUNTIME TEST FAILED:", err);
+  process.exit(1);
+});

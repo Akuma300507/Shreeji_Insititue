@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useAcademicYear } from "../../context/AcademicYearContext.jsx";
 import {
@@ -105,6 +106,7 @@ export default function AdminDashboard() {
   const [activeTab, setActiveTabState] = useState(initialTab);
   const isInitialCms = CMS_TABS.some((t) => t.id === initialTab);
   const [adminMode, setAdminMode] = useState(isInitialCms ? "cms" : "operations"); // "operations" | "cms"
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState(""); // "saving" | "saved" | "error"
   const [statusMessage, setStatusMessage] = useState("");
   const [unreadInquiriesCount, setUnreadInquiriesCount] = useState(0);
@@ -135,6 +137,7 @@ export default function AdminDashboard() {
   const setActiveTab = (tabId) => {
     setActiveTabState(tabId);
     setSearchParams({ tab: tabId });
+    setMobileMenuOpen(false);
   };
 
   const isCmsTab = CMS_TABS.some((t) => t.id === activeTab);
@@ -222,39 +225,145 @@ export default function AdminDashboard() {
     }));
   };
 
+  const activeTabMeta =
+    [...ALL_OPERATIONS_TABS, ...CMS_TABS].find((t) => t.id === activeTab) ||
+    ALL_OPERATIONS_TABS[0];
+
+  const switchAdminMode = (mode) => {
+    setAdminMode(mode);
+    if (mode === "operations" && CMS_TABS.some((t) => t.id === activeTab)) {
+      setActiveTab("staff-members");
+    } else if (mode === "cms" && !CMS_TABS.some((t) => t.id === activeTab)) {
+      setActiveTab("home");
+    }
+  };
+
+  const renderSidebarNav = (scrollableClassName = "max-h-[calc(100vh-180px)]") => (
+    <>
+      {/* Sidebar Mode Header */}
+      <div className="p-3.5 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between">
+        <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+          {adminMode === "operations" ? "🎓 Operations Menu" : "🌐 Website CMS Pages"}
+        </span>
+        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
+          {adminMode === "operations" ? `${ALL_OPERATIONS_TABS.length} Tools` : `${CMS_TABS.length} Pages`}
+        </span>
+      </div>
+
+      {/* Grouped Sidebar Navigation */}
+      <nav className={`p-2 space-y-4 overflow-y-auto ${scrollableClassName}`}>
+        {adminMode === "operations" ? (
+          OPERATIONS_SECTIONS.map((sec, sIdx) => (
+            <div key={sIdx} className="space-y-1">
+              <p className="px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                {sec.title}
+              </p>
+              {sec.tabs.map((tab) => {
+                const isActive = activeTab === tab.id;
+                const badge =
+                  tab.id === "inquiries" && unreadInquiriesCount > 0
+                    ? `${unreadInquiriesCount} NEW`
+                    : null;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                      isActive
+                        ? "bg-primary-red text-white shadow-xs font-bold"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 truncate">
+                      <span className="text-sm shrink-0">{tab.icon}</span>
+                      <span className="truncate">{tab.label}</span>
+                    </span>
+                    {badge && (
+                      <span
+                        className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold uppercase tracking-wide shrink-0 ${
+                          isActive ? "bg-white text-primary-red" : "bg-red-100 text-primary-red"
+                        }`}
+                      >
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))
+        ) : (
+          <div className="space-y-1">
+            <p className="px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+              WEBSITE CMS PAGES
+            </p>
+            {CMS_TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-between cursor-pointer ${
+                    isActive
+                      ? "bg-primary-red text-white shadow-xs font-bold"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 truncate">
+                    <span className="text-sm shrink-0">{tab.icon}</span>
+                    <span className="truncate">{tab.label}</span>
+                  </span>
+                  {isActive && <span className="text-[11px]">›</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </nav>
+    </>
+  );
+
   return (
-    <div className="min-h-screen bg-slate-100/90 flex flex-col font-body text-text-heading antialiased">
+    <div className="min-h-screen bg-slate-100/90 flex flex-col font-body text-text-heading antialiased overflow-x-clip">
       {/* Top Header Navbar */}
       <header className="bg-slate-900 text-white sticky top-0 z-40 border-b border-slate-800 shadow-sm">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-4">
-          {/* Brand & Portal Title */}
-          <div className="flex items-center gap-3">
-            <Link to="/" className="flex items-center gap-2.5 group">
-              <div className="w-9 h-9 rounded-xl bg-white/10 p-1 border border-white/20 flex items-center justify-center group-hover:scale-105 transition-transform">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
+          {/* Mobile Menu Trigger + Brand */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 shrink-0 cursor-pointer"
+              aria-label="Open admin navigation menu"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+
+            <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group min-w-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-white/10 p-1 border border-white/20 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
                 <img src={logo} alt="Shreeji Institute" className="w-full h-full object-contain" />
               </div>
-              <div className="flex flex-col">
-                <span className="font-heading font-bold text-sm text-white leading-tight">
+              <div className="flex flex-col min-w-0">
+                <span className="font-heading font-bold text-xs sm:text-sm text-white leading-tight truncate">
                   Shreeji Institute
                 </span>
-                <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5 mt-0.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                  Admin Control Center
+                <span className="text-[10px] sm:text-[11px] font-semibold text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                  <span className="truncate">Admin Console</span>
                 </span>
               </div>
             </Link>
           </div>
 
-          {/* Primary View Switcher Pill (Declutters 22 tools into 2 focused workspaces) */}
-          <div className="inline-flex p-1 bg-slate-800/90 border border-slate-700/80 rounded-xl shadow-inner">
+          {/* Primary View Switcher Pill (Desktop Header) */}
+          <div className="hidden lg:inline-flex p-1 bg-slate-800/90 border border-slate-700/80 rounded-xl shadow-inner shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setAdminMode("operations");
-                if (CMS_TABS.some((t) => t.id === activeTab)) {
-                  setActiveTab("staff-members");
-                }
-              }}
+              onClick={() => switchAdminMode("operations")}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 adminMode === "operations"
                   ? "bg-primary-red text-white shadow-xs"
@@ -272,12 +381,7 @@ export default function AdminDashboard() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setAdminMode("cms");
-                if (!CMS_TABS.some((t) => t.id === activeTab)) {
-                  setActiveTab("home");
-                }
-              }}
+              onClick={() => switchAdminMode("cms")}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
                 adminMode === "cms"
                   ? "bg-primary-red text-white shadow-xs"
@@ -290,17 +394,17 @@ export default function AdminDashboard() {
                   adminMode === "cms" ? "bg-white/20 text-white" : "bg-slate-700 text-slate-300"
                 }`}
               >
-                7
+                {CMS_TABS.length}
               </span>
             </button>
           </div>
 
           {/* Action Toolbar & Profile */}
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Academic Session Selector for Operations */}
             {adminMode === "operations" && (
-              <div className="flex items-center gap-1.5 bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-xl text-xs">
-                <span className="text-slate-400">📅</span>
+              <div className="flex items-center gap-1 bg-slate-800 border border-slate-700 px-2 sm:px-2.5 py-1 rounded-xl text-xs max-w-[118px] sm:max-w-none">
+                <span className="text-slate-400 shrink-0">📅</span>
                 <select
                   value={selectedYear}
                   onChange={(e) => {
@@ -313,16 +417,16 @@ export default function AdminDashboard() {
                       setSelectedYear(e.target.value);
                     }
                   }}
-                  className="bg-transparent font-semibold text-slate-200 text-xs outline-none cursor-pointer"
+                  className="bg-transparent font-semibold text-slate-200 text-xs outline-none cursor-pointer truncate max-w-[85px] sm:max-w-none"
                   title="Filter records by Academic Year"
                 >
-                  <option value="all">All Academic Sessions</option>
+                  <option value="all" className="text-slate-900">All Sessions</option>
                   {availableYears.map((yr) => (
-                    <option key={yr} value={yr}>
-                      Session {yr}
+                    <option key={yr} value={yr} className="text-slate-900">
+                      {yr}
                     </option>
                   ))}
-                  <option value="__add_new__">+ Add Year...</option>
+                  <option value="__add_new__" className="text-slate-900">+ Add Year...</option>
                 </select>
               </div>
             )}
@@ -333,7 +437,7 @@ export default function AdminDashboard() {
                 <button
                   type="button"
                   onClick={handleExportJSON}
-                  className="hidden md:inline-flex px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors"
+                  className="hidden md:inline-flex px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
                   title="Download website JSON content backup"
                 >
                   📥 Backup
@@ -347,7 +451,7 @@ export default function AdminDashboard() {
                 <button
                   type="button"
                   onClick={handleResetDefaults}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-red-900/60 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors"
+                  className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-red-900/60 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
                   title="Revert to initial seed website content"
                 >
                   ↺ Reset
@@ -356,9 +460,11 @@ export default function AdminDashboard() {
                 <button
                   type="button"
                   onClick={handleSaveAll}
-                  className="px-3.5 py-1 rounded-lg bg-primary-red hover:bg-primary-darkred text-xs font-bold text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 sm:px-3.5 py-1 rounded-lg bg-primary-red hover:bg-primary-darkred text-xs font-bold text-white shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  💾 Save All
+                  <span>💾</span>
+                  <span className="hidden xs:inline sm:inline">Save</span>
+                  <span className="hidden md:inline">All</span>
                 </button>
               </>
             )}
@@ -370,7 +476,7 @@ export default function AdminDashboard() {
                 setAdminMode("operations");
                 setActiveTab("credentials");
               }}
-              className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
+              className={`hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer ${
                 activeTab === "credentials"
                   ? "bg-primary-red text-white border-primary-red"
                   : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
@@ -396,7 +502,7 @@ export default function AdminDashboard() {
               to="/"
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors"
+              className="hidden md:inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors"
               title="View Public Website"
             >
               <span>Site</span>
@@ -407,9 +513,39 @@ export default function AdminDashboard() {
             <button
               type="button"
               onClick={handleLogout}
-              className="px-3 py-1 rounded-lg bg-white/10 hover:bg-red-500/30 text-xs font-semibold text-white transition-colors border border-white/15"
+              className="px-2.5 sm:px-3 py-1 rounded-lg bg-white/10 hover:bg-red-500/30 text-xs font-semibold text-white transition-colors border border-white/15 cursor-pointer"
             >
               Log Out
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile Compact Mode Switcher Bar */}
+        <div className="lg:hidden border-t border-slate-800/90 bg-slate-900/95 px-3 py-2">
+          <div className="grid grid-cols-2 p-1 bg-slate-800/90 border border-slate-700/80 rounded-xl gap-1">
+            <button
+              type="button"
+              onClick={() => switchAdminMode("operations")}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                adminMode === "operations"
+                  ? "bg-primary-red text-white shadow-xs"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <span>🎓 Operations</span>
+              <span className="text-[10px] px-1.5 rounded-full bg-black/20">{ALL_OPERATIONS_TABS.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchAdminMode("cms")}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                adminMode === "cms"
+                  ? "bg-primary-red text-white shadow-xs"
+                  : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <span>🌐 Website CMS</span>
+              <span className="text-[10px] px-1.5 rounded-full bg-black/20">{CMS_TABS.length}</span>
             </button>
           </div>
         </div>
@@ -426,93 +562,110 @@ export default function AdminDashboard() {
         )}
       </header>
 
-      {/* Main Body */}
-      <div className="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
-        {/* Navigation Sidebar Tabs */}
-        <aside className="w-full lg:w-72 shrink-0">
-          <div className="bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden sticky top-20">
-            {/* Sidebar Mode Header */}
-            <div className="p-3.5 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                {adminMode === "operations" ? "🎓 Operations Menu" : "🌐 Website CMS Pages"}
-              </span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
-                {adminMode === "operations" ? `${ALL_OPERATIONS_TABS.length} Tools` : `${CMS_TABS.length} Pages`}
-              </span>
-            </div>
-
-            {/* Grouped Sidebar Navigation */}
-            <nav className="p-2 space-y-4 max-h-[calc(100vh-180px)] overflow-y-auto">
-              {adminMode === "operations" ? (
-                OPERATIONS_SECTIONS.map((sec, sIdx) => (
-                  <div key={sIdx} className="space-y-1">
-                    <p className="px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                      {sec.title}
-                    </p>
-                    {sec.tabs.map((tab) => {
-                      const isActive = activeTab === tab.id;
-                      const badge =
-                        tab.id === "inquiries" && unreadInquiriesCount > 0
-                          ? `${unreadInquiriesCount} NEW`
-                          : null;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setActiveTab(tab.id)}
-                          className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center justify-between gap-2 cursor-pointer ${
-                            isActive
-                              ? "bg-primary-red text-white shadow-xs font-bold"
-                              : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2 truncate">
-                            <span className="text-sm shrink-0">{tab.icon}</span>
-                            <span className="truncate">{tab.label}</span>
-                          </span>
-                          {badge && (
-                            <span
-                              className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold uppercase tracking-wide ${
-                                isActive ? "bg-white text-primary-red" : "bg-red-100 text-primary-red"
-                              }`}
-                            >
-                              {badge}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+      {/* Mobile Navigation Drawer */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 lg:hidden flex"
+          >
+            <div
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <motion.aside
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ type: "spring", damping: 28, stiffness: 280 }}
+              className="relative z-10 w-72 max-w-[85vw] h-full bg-white shadow-2xl flex flex-col overflow-hidden"
+            >
+              <div className="p-4 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-white/10 p-1 flex items-center justify-center shrink-0">
+                    <img src={logo} alt="Shreeji Institute" className="w-full h-full object-contain" />
                   </div>
-                ))
-              ) : (
-                <div className="space-y-1">
-                  <p className="px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                    WEBSITE CMS PAGES
-                  </p>
-                  {CMS_TABS.map((tab) => {
-                    const isActive = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setActiveTab(tab.id)}
-                        className={`w-full text-left px-3 py-2.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-between cursor-pointer ${
-                          isActive
-                            ? "bg-primary-red text-white shadow-xs font-bold"
-                            : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5 truncate">
-                          <span className="text-sm shrink-0">{tab.icon}</span>
-                          <span className="truncate">{tab.label}</span>
-                        </span>
-                        {isActive && <span className="text-[11px]">›</span>}
-                      </button>
-                    );
-                  })}
+                  <div className="min-w-0">
+                    <p className="font-heading font-bold text-xs text-white truncate">Admin Console</p>
+                    <p className="text-[10px] text-slate-400 truncate">Select tool or CMS page</p>
+                  </div>
                 </div>
-              )}
-            </nav>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer"
+                  aria-label="Close admin navigation menu"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto flex flex-col">
+                {renderSidebarNav("max-h-none flex-1")}
+              </div>
+
+              {/* Mobile Quick Utilities Footer */}
+              <div className="p-3 bg-slate-50 border-t border-slate-200 space-y-2 shrink-0">
+                {adminMode === "cms" && (
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleExportJSON();
+                        setMobileMenuOpen(false);
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    >
+                      📥 Backup
+                    </button>
+                    <label className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 text-center cursor-pointer">
+                      📤 Restore
+                      <input type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleResetDefaults();
+                        setMobileMenuOpen(false);
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-white border border-red-200 text-[11px] font-semibold text-red-700 cursor-pointer"
+                    >
+                      ↺ Reset
+                    </button>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    to="/staff"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="px-2.5 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 text-center hover:bg-slate-100"
+                  >
+                    Staff View ↗
+                  </Link>
+                  <Link
+                    to="/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-2 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 text-center hover:bg-slate-100"
+                  >
+                    Public Site ↗
+                  </Link>
+                </div>
+              </div>
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Main Body */}
+      <div className="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col lg:flex-row gap-4 lg:gap-6">
+        {/* Desktop Navigation Sidebar Tabs */}
+        <aside className="hidden lg:block lg:w-72 shrink-0">
+          <div className="bg-white rounded-2xl shadow-xs border border-slate-200/90 overflow-hidden sticky top-20">
+            {renderSidebarNav()}
 
             {/* Sidebar Footer Hint */}
             <div className="p-3 bg-slate-50 border-t border-slate-200/80 text-[11px] text-slate-500 leading-relaxed">
@@ -521,8 +674,23 @@ export default function AdminDashboard() {
           </div>
         </aside>
 
+        {/* Mobile Active Tool Header Strip */}
+        <div className="lg:hidden flex items-center justify-between gap-2 bg-white border border-slate-200/90 rounded-2xl px-3.5 py-2.5 shadow-2xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-base shrink-0">{activeTabMeta.icon}</span>
+            <span className="text-xs font-bold text-slate-800 truncate">{activeTabMeta.label}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700 border border-slate-200 cursor-pointer"
+          >
+            All Tools ▾
+          </button>
+        </div>
+
         {/* Content / Editor Area */}
-        <main className="flex-1 min-w-0 bg-white rounded-2xl shadow-xs border border-slate-200/90 p-5 sm:p-7">
+        <main className="flex-1 min-w-0 bg-white rounded-2xl shadow-xs border border-slate-200/90 p-3.5 sm:p-6 md:p-7 overflow-x-clip">
           {/* Staff & Academic Operations Components */}
           {activeTab === "credentials" && <CredentialsManagementView />}
           {activeTab === "staff-members" && <StaffManagementView />}

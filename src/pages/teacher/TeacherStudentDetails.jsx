@@ -1008,7 +1008,7 @@ export default function TeacherStudentDetails() {
 
                                 {/* Installments */}
                                 {installments.length > 0 && (
-                                  <div>
+                                  <div className="overflow-x-auto">
                                     <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider block mb-2">
                                       Installment Schedule
                                     </span>

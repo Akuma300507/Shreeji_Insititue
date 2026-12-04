@@ -52,10 +52,7 @@ export default function StudentFees() {
   const isCommerceStudent =
     student?.institute === "commerce" ||
     (student?.class && student.class.toLowerCase().includes("commerce")) ||
-    (student?.batch && student.batch.toLowerCase().includes("commerce")) ||
-    student?.email === "student@shreeji.com" ||
-    student?.name === "Aarav Patel" ||
-    user?.email === "student@shreeji.com";
+    (student?.batch && student.batch.toLowerCase().includes("commerce"));
 
   const displayedFees = fees.filter((f) => {
     if (selectedCourseSlug === "all") return true;

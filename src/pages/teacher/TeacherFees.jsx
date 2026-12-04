@@ -224,17 +224,11 @@ export default function TeacherFees() {
       sel.institute === "commerce" ||
       (sel.class && sel.class.toLowerCase().includes("commerce")) ||
       (sel.batch && sel.batch.toLowerCase().includes("commerce")) ||
-      sel.email === "student@shreeji.com" ||
-      sel.name === "Aarav Patel" ||
       profile?.institute === "commerce";
 
     // For Commerce students, check for an existing fee using all alias IDs
     const selAliases = new Set([sel.id, sel.uid, sel.studentId, sel.rollNumber].filter(Boolean));
     if (isCommerce) {
-      selAliases.add("demo-student-1");
-      selAliases.add("demo-std-1");
-      selAliases.add("STU-COMM-2026-001");
-      selAliases.add("12C-014");
       const existingFee = fees.find((f) => selAliases.has(f.studentId));
       if (existingFee && !editingId) {
         startEdit(existingFee);
@@ -522,8 +516,6 @@ export default function TeacherFees() {
         selStudent?.institute === "commerce" ||
         (selStudent?.class && selStudent.class.toLowerCase().includes("commerce")) ||
         (selStudent?.batch && selStudent.batch.toLowerCase().includes("commerce")) ||
-        selStudent?.email === "student@shreeji.com" ||
-        selStudent?.name === "Aarav Patel" ||
         profile?.institute === "commerce";
 
       const finalTerm = isCommerce ? "Annual Tuition Fees" : (form.term || "Course Fee");
@@ -587,8 +579,6 @@ export default function TeacherFees() {
       selStudent?.institute === "commerce" ||
       (selStudent?.class && selStudent.class.toLowerCase().includes("commerce")) ||
       (selStudent?.batch && selStudent.batch.toLowerCase().includes("commerce")) ||
-      selStudent?.email === "student@shreeji.com" ||
-      selStudent?.name === "Aarav Patel" ||
       profile?.institute === "commerce" ||
       (f.term && f.term.toLowerCase().includes("tuition"));
 
@@ -817,8 +807,6 @@ export default function TeacherFees() {
             selectedStudentObj?.institute === "commerce" ||
             (selectedStudentObj?.class && selectedStudentObj.class.toLowerCase().includes("commerce")) ||
             (selectedStudentObj?.batch && selectedStudentObj.batch.toLowerCase().includes("commerce")) ||
-            selectedStudentObj?.email === "student@shreeji.com" ||
-            selectedStudentObj?.name === "Aarav Patel" ||
             (!form.studentId && profile?.institute !== "computer");
 
           return (

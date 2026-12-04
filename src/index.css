@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 body {
   @apply font-body text-text-body bg-surface-white antialiased;
 }

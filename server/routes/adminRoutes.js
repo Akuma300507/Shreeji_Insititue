@@ -318,11 +318,11 @@ router.post("/credentials/update", adminOnly, async (req, res) => {
     } else if (targetUser?.passwordHash) {
       updatePayload.passwordHash = targetUser.passwordHash;
     } else {
-      updatePayload.passwordHash = await hashPassword("student123");
+      updatePayload.passwordHash = await hashPassword(generateSecurePassword());
     }
 
     if (cleanRole === "admin") {
-      updatePayload.adminId = cleanLoginId || targetUser?.adminId || "ADM-2026-001";
+      updatePayload.adminId = cleanLoginId || targetUser?.adminId || "P3";
     } else if (cleanRole === "staff") {
       updatePayload.staffId = cleanLoginId || targetUser?.staffId || targetUser?.id;
     } else if (cleanRole === "student") {
