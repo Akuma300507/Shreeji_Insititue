@@ -1040,6 +1040,50 @@ export default function TeacherStudentDetails() {
                                     </table>
                                   </div>
                                 )}
+
+                                {Array.isArray(fee.paymentHistory) && fee.paymentHistory.length > 0 && (
+                                  <div className="overflow-x-auto mt-2">
+                                    <span className="text-[11px] font-semibold text-text-muted uppercase tracking-wider block mb-2">
+                                      Payment History ({fee.paymentHistory.length})
+                                    </span>
+                                    <table className="w-full text-xs border border-surface-border rounded">
+                                      <thead className="bg-surface-soft border-b border-surface-border text-left">
+                                        <tr>
+                                          <th className="px-3 py-1.5 font-medium">Date</th>
+                                          <th className="px-3 py-1.5 font-medium">Amount</th>
+                                          <th className="px-3 py-1.5 font-medium">Mode</th>
+                                          <th className="px-3 py-1.5 font-medium">Details / Remark</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {[...fee.paymentHistory].reverse().map((p, idx) => (
+                                          <tr key={p.id || idx} className="border-b border-surface-border last:border-0">
+                                            <td className="px-3 py-1.5 font-mono text-text-heading whitespace-nowrap">
+                                              {p.date || "—"}
+                                            </td>
+                                            <td className="px-3 py-1.5 text-status-success font-bold whitespace-nowrap">
+                                              {formatINR(p.amount)}
+                                            </td>
+                                            <td className="px-3 py-1.5 font-semibold whitespace-nowrap">
+                                              {p.mode || "Cash"}
+                                            </td>
+                                            <td className="px-3 py-1.5 text-text-muted">
+                                              {p.mode === "Online" && p.referenceId && (
+                                                <span className="font-mono text-blue-700 mr-2">Ref: {p.referenceId}</span>
+                                              )}
+                                              {p.mode === "Cheque" && p.chequeNo && (
+                                                <span className="font-mono text-amber-800 mr-2">
+                                                  Cheque #{p.chequeNo} ({p.bankName || "—"})
+                                                </span>
+                                              )}
+                                              {p.remark || (p.mode === "Cash" ? "—" : "")}
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           );

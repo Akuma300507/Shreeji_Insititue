@@ -32,7 +32,7 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
   const [roleTab, setRoleTab] = useState(initialSubTab); // "admin" | "staff" | "student"
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("all"); // "all" | "commerce" | "computer"
-  const [showPassMap, setShowPassMap] = useState({});
+  const [hiddenPassMap, setHiddenPassMap] = useState({});
   const [copiedKey, setCopiedKey] = useState(null);
 
   // Admin self-edit form state
@@ -95,7 +95,7 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
   };
 
   const togglePassVisible = (key) => {
-    setShowPassMap((prev) => ({ ...prev, [key]: !prev[key] }));
+    setHiddenPassMap((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleSaveAdminSelf = async (e) => {
@@ -382,6 +382,34 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                 </div>
               </div>
 
+              <div className="bg-white border border-surface-border rounded-md px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="text-text-muted font-medium mr-2">Current Password:</span>
+                  <span className="font-mono font-bold text-emerald-700">
+                    {!hiddenPassMap["admin_form_curr"] ? primaryAdmin?.password || "—" : "••••••••"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => togglePassVisible("admin_form_curr")}
+                    className="text-xs text-text-muted hover:text-text-heading"
+                    title={!hiddenPassMap["admin_form_curr"] ? "Hide Password" : "Show Password"}
+                  >
+                    {!hiddenPassMap["admin_form_curr"] ? "🙈" : "👁️"}
+                  </button>
+                  {primaryAdmin?.password && (
+                    <button
+                      type="button"
+                      onClick={() => triggerCopy(primaryAdmin.password, "adm_form_pass")}
+                      className="text-xs font-semibold text-primary-red hover:underline"
+                    >
+                      {copiedKey === "adm_form_pass" ? "Copied!" : "Copy"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1">
                   <span className="text-[11px] font-medium text-text-muted">New Password (leave empty to keep current)</span>
@@ -489,10 +517,10 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <span className="text-slate-400 block text-[10px] uppercase font-bold">
-                      Active Password
+                      Current Password
                     </span>
                     <span className="font-mono font-bold text-xs text-emerald-400">
-                      {showPassMap["admin_self"] ? primaryAdmin?.password || "—" : "••••••••"}
+                      {!hiddenPassMap["admin_self"] ? primaryAdmin?.password || "—" : "••••••••"}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -501,7 +529,7 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                       onClick={() => togglePassVisible("admin_self")}
                       className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-[11px]"
                     >
-                      {showPassMap["admin_self"] ? "🙈" : "👁️"}
+                      {!hiddenPassMap["admin_self"] ? "🙈" : "👁️"}
                     </button>
                     <button
                       type="button"
@@ -595,14 +623,14 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                     <th className="py-3 px-4">Staff ID</th>
                     <th className="py-3 px-4">Login Email</th>
                     <th className="py-3 px-4">Department</th>
-                    <th className="py-3 px-4">Password</th>
+                    <th className="py-3 px-4">Current Password</th>
                     <th className="py-3 px-4 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-border">
                   {filteredStaff.map((s) => {
                     const rowKey = `staff_${s.id || s.staffId}`;
-                    const visible = Boolean(showPassMap[rowKey]);
+                    const visible = !hiddenPassMap[rowKey];
                     const isComp = s.institute === "computer";
                     return (
                       <tr key={rowKey} className="hover:bg-slate-50/70 transition-colors">
@@ -630,27 +658,33 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                           </span>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5 bg-surface-soft border border-surface-border px-2.5 py-1 rounded">
-                            <span className="font-mono text-xs text-text-heading">
-                              {visible ? s.password : "••••••••"}
+                          {s.password ? (
+                            <div className="inline-flex items-center gap-1.5 bg-surface-soft border border-surface-border px-2.5 py-1 rounded">
+                              <span className="font-mono font-bold text-xs text-emerald-700">
+                                {visible ? s.password : "••••••••"}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => togglePassVisible(rowKey)}
+                                className="text-xs text-text-muted hover:text-text-heading"
+                                title={visible ? "Hide Password" : "Show Password"}
+                              >
+                                {visible ? "🙈" : "👁️"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => triggerCopy(s.password || "", `${rowKey}_cp`)}
+                                className="text-xs text-text-muted hover:text-primary-red"
+                                title="Copy Password"
+                              >
+                                {copiedKey === `${rowKey}_cp` ? "✓" : "📋"}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] font-semibold px-2.5 py-1 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                              Click Change ID &amp; Password to set
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => togglePassVisible(rowKey)}
-                              className="text-xs text-text-muted hover:text-text-heading"
-                              title={visible ? "Hide Password" : "Show Password"}
-                            >
-                              {visible ? "🙈" : "👁️"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => triggerCopy(s.password || "", `${rowKey}_cp`)}
-                              className="text-xs text-text-muted hover:text-primary-red"
-                              title="Copy Password"
-                            >
-                              {copiedKey === `${rowKey}_cp` ? "✓" : "📋"}
-                            </button>
-                          </div>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <button
@@ -688,14 +722,14 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                     <th className="py-3 px-4">Student Name</th>
                     <th className="py-3 px-4">Student ID &amp; Roll No.</th>
                     <th className="py-3 px-4">Login Email</th>
-                    <th className="py-3 px-4">Password</th>
+                    <th className="py-3 px-4">Current Password</th>
                     <th className="py-3 px-4 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-border">
                   {filteredStudents.map((st) => {
                     const rowKey = `stu_${st.studentRecordId || st.userId}`;
-                    const visible = Boolean(showPassMap[rowKey]);
+                    const visible = !hiddenPassMap[rowKey];
                     const isComp = st.institute === "computer";
                     return (
                       <tr key={rowKey} className="hover:bg-slate-50/70 transition-colors">
@@ -737,27 +771,33 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
                           {st.hasLoginAccount ? (
-                            <div className="inline-flex items-center gap-1.5 bg-surface-soft border border-surface-border px-2.5 py-1 rounded">
-                              <span className="font-mono text-xs text-text-heading">
-                                {visible ? st.password || "—" : "••••••••"}
+                            st.password ? (
+                              <div className="inline-flex items-center gap-1.5 bg-surface-soft border border-surface-border px-2.5 py-1 rounded">
+                                <span className="font-mono font-bold text-xs text-emerald-700">
+                                  {visible ? st.password : "••••••••"}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => togglePassVisible(rowKey)}
+                                  className="text-xs text-text-muted hover:text-text-heading"
+                                  title={visible ? "Hide Password" : "Show Password"}
+                                >
+                                  {visible ? "🙈" : "👁️"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => triggerCopy(st.password || "", `${rowKey}_cp`)}
+                                  className="text-xs text-text-muted hover:text-primary-red"
+                                  title="Copy Password"
+                                >
+                                  {copiedKey === `${rowKey}_cp` ? "✓" : "📋"}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] font-semibold px-2.5 py-1 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                                Click Change ID &amp; Password to set
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => togglePassVisible(rowKey)}
-                                className="text-xs text-text-muted hover:text-text-heading"
-                                title={visible ? "Hide Password" : "Show Password"}
-                              >
-                                {visible ? "🙈" : "👁️"}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => triggerCopy(st.password || "", `${rowKey}_cp`)}
-                                className="text-xs text-text-muted hover:text-primary-red"
-                                title="Copy Password"
-                              >
-                                {copiedKey === `${rowKey}_cp` ? "✓" : "📋"}
-                              </button>
-                            </div>
+                            )
                           ) : (
                             <span className="text-[11px] font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-600 border border-slate-200">
                               No Portal Login

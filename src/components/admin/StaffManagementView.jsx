@@ -16,7 +16,7 @@ export default function StaffManagementView() {
   const [deptFilter, setDeptFilter] = useState("all"); // "all" | "commerce" | "computer"
   const [copiedId, setCopiedId] = useState(null);
   const [copiedText, setCopiedText] = useState("");
-  const [showPasswordMap, setShowPasswordMap] = useState({});
+  const [hiddenPasswordMap, setHiddenPasswordMap] = useState({});
 
   // Add Staff Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -58,7 +58,7 @@ export default function StaffManagementView() {
   };
 
   const toggleShowPassword = (id) => {
-    setShowPasswordMap((prev) => ({
+    setHiddenPasswordMap((prev) => ({
       ...prev,
       [id]: !prev[id],
     }));
@@ -420,7 +420,7 @@ export default function StaffManagementView() {
               <tbody className="divide-y divide-surface-border">
                 {filteredStaff.map((staff) => {
                   const isCommerce = staff.institute === "commerce";
-                  const isVisible = showPasswordMap[staff.staffId || staff.id];
+                  const isVisible = !hiddenPasswordMap[staff.staffId || staff.id];
                   const isCopied = copiedId === (staff.staffId || staff.id);
 
                   return (
@@ -483,27 +483,33 @@ export default function StaffManagementView() {
 
                       {/* Password */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-1.5 bg-slate-50 border border-surface-border px-2 py-1 rounded w-fit">
-                          <span className="font-mono text-xs text-text-heading">
-                            {isVisible ? staff.password : "••••••••"}
+                        {staff.password ? (
+                          <div className="flex items-center gap-1.5 bg-slate-50 border border-surface-border px-2 py-1 rounded w-fit">
+                            <span className="font-mono font-bold text-xs text-emerald-700">
+                              {isVisible ? staff.password : "••••••••"}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleShowPassword(staff.staffId || staff.id)}
+                              className="text-text-muted hover:text-text-heading text-xs px-1"
+                              title={isVisible ? "Hide Password" : "Show Password"}
+                            >
+                              {isVisible ? "🙈" : "👁️"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(staff.password, `${staff.staffId || staff.id}_pass`, "Pass Copied!")}
+                              className="text-text-muted hover:text-primary-red text-xs px-1"
+                              title="Copy Password"
+                            >
+                              📋
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                            Reset to set
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => toggleShowPassword(staff.staffId || staff.id)}
-                            className="text-text-muted hover:text-text-heading text-xs px-1"
-                            title={isVisible ? "Hide Password" : "Show Password"}
-                          >
-                            {isVisible ? "🙈" : "👁️"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(staff.password, `${staff.staffId || staff.id}_pass`, "Pass Copied!")}
-                            className="text-text-muted hover:text-primary-red text-xs px-1"
-                            title="Copy Password"
-                          >
-                            📋
-                          </button>
-                        </div>
+                        )}
                       </td>
 
                       {/* Actions */}
@@ -925,6 +931,11 @@ export default function StaffManagementView() {
                   placeholder={`Current: ${editingStaff.password || "••••••••"}`}
                   className="rounded-md border border-surface-border px-3 py-2 text-xs font-mono font-bold text-emerald-800"
                 />
+                {editingStaff.password && (
+                  <span className="text-[11px] font-mono text-emerald-700">
+                    Current Password: <strong>{editingStaff.password}</strong>
+                  </span>
+                )}
               </label>
 
               <div className="grid grid-cols-2 gap-3">

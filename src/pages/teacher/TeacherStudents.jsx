@@ -3,12 +3,12 @@ import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   watchAllStudents,
-  addStudent,
   updateStudent,
   deleteStudent,
   upsertUser,
   logActivity,
   getRecordAcademicYear,
+  getAllCredentialAccounts,
 } from "../../services/localDataService.js";
 import {
   getAllGroups,
@@ -270,41 +270,24 @@ export default function TeacherStudents() {
     return sortStudentsByClassAndBatch(searchedStudents);
   }, [searchedStudents]);
 
-  const openAdd = () => {
-    const isComp = currentDept === "computer";
-    setForm({
-      ...emptyForm,
-      instituteType: isComp ? "computer" : "commerce",
-      courses: isComp
-        ? [
-            {
-              courseSlug: "web-development",
-              courseName: "Web Development",
-              timing: defaultCourseTimings[0],
-              batch: "Morning",
-              fee: 25000,
-              paidFee: 25000,
-            },
-          ]
-        : [],
-      batch: !isComp ? "12th-commerce" : "",
-      class: !isComp ? "12th Commerce (GSEB)" : "",
-    });
-    setEditingId(null);
-    setShowForm(true);
-  };
-
   const openEdit = (s) => {
     const isComputer = s.institute === "computer" || Boolean(s.courses && s.courses.length > 0);
     const coursesList = getStudentCourseList(s);
+    const matchedCred =
+      profile?.role === "admin"
+        ? getAllCredentialAccounts().students.find(
+            (st) => st.studentRecordId === s.id || (s.uid && st.userId === s.uid)
+          )
+        : null;
 
     setForm({
       ...emptyForm,
       ...s,
-      studentId: s.studentId || "",
+      studentId: s.studentId || matchedCred?.studentId || "",
       instituteType: isComputer ? "computer" : "commerce",
       courses: coursesList,
       loginPassword: "",
+      currentPasswordForAdmin: matchedCred?.password || "",
     });
     setEditingId(s.id);
     setShowForm(true);
@@ -390,14 +373,6 @@ export default function TeacherStudents() {
           staffName: profile?.name,
           institute: profile?.institute,
           message: `updated student record for "${form.name}" (Roll #${form.rollNumber})`,
-        });
-      } else {
-        await addStudent(payload);
-        logActivity({
-          staffId: profile?.id,
-          staffName: profile?.name,
-          institute: profile?.institute,
-          message: `added new student "${form.name}" (Roll #${form.rollNumber})`,
         });
       }
       setShowForm(false);
@@ -561,10 +536,6 @@ export default function TeacherStudents() {
             <span>📥</span>
             <span>Download All Forms</span>
           </button>
-          <Button variant="primary" onClick={openAdd} className="inline-flex items-center gap-1.5 shadow-xs">
-            <span>➕</span>
-            <span>Add Student</span>
-          </Button>
           <Link
             to="/staff/admissions"
             className="px-4 py-2 text-xs sm:text-sm font-semibold rounded-md border border-primary-red/30 bg-primary-lightred/60 text-primary-red hover:bg-primary-lightred transition-colors inline-flex items-center gap-1.5 shadow-xs"
@@ -1300,7 +1271,7 @@ export default function TeacherStudents() {
             >
               <div className="flex items-center justify-between border-b border-surface-border pb-3">
                 <h2 className="font-heading font-semibold text-xl text-text-heading">
-                  {editingId ? "Edit Student Details" : "Add Student"}
+                  Edit Student Details
                 </h2>
                 <button
                   type="button"
@@ -1669,6 +1640,11 @@ export default function TeacherStudents() {
                     placeholder={editingId ? "Leave blank to keep current" : "Enter portal password"}
                     className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
                   />
+                  {profile?.role === "admin" && form.currentPasswordForAdmin && (
+                    <span className="text-[11px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5">
+                      Current: <strong>{form.currentPasswordForAdmin}</strong>
+                    </span>
+                  )}
                 </label>
               </div>
 

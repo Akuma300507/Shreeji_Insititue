@@ -19,52 +19,101 @@ import ClassBatchSelect from "../../components/dashboard/ClassBatchSelect.jsx";
 import { filterByClassBatch, filterStudentsByInstitute } from "../../data/commerce.js";
 import { exportToExcelCSV, printReportAsPdf } from "../../utils/exportUtils.js";
 
-function getOrdinal(n) {
-  const s = ["th", "st", "nd", "rd"];
-  const v = n % 100;
-  return n + (s[(v - 20) % 10] || s[v] || s[0]);
-}
-
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
-const defaultInstallments = (count = 2, total = 0, baseDueDate = "") => {
-  const c = Math.max(1, Number(count) || 2);
-  const tot = Number(total) || 0;
-  const part = tot > 0 ? Math.round(tot / c) : "";
-  const now = new Date();
+function formatINR(n) {
+  return `₹${Number(n || 0).toLocaleString("en-IN")}`;
+}
 
-  return Array.from({ length: c }, (_, i) => {
-    let due = baseDueDate;
-    if (!due) {
-      const d = new Date(now.getFullYear(), now.getMonth() + (i + 1) * 2, 15);
-      due = d.toISOString().slice(0, 10);
-    }
-    const amt = i === c - 1 && tot > 0 ? tot - part * (c - 1) : part;
+function genPaymentId() {
+  return `pay_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+// Match a fee record to its true student owner using primary ID first, then aliases
+function findStudentForFee(fee, studentList) {
+  if (!fee?.studentId || !Array.isArray(studentList)) return null;
+  const fid = fee.studentId;
+  return (
+    studentList.find((s) => s.id === fid) ||
+    studentList.find((s) => s.uid === fid) ||
+    studentList.find((s) => s.studentId === fid) ||
+    studentList.find((s) => s.rollNumber === fid) ||
+    null
+  );
+}
+
+function isCommerceStudentRecord(student, profileInstitute) {
+  if (student) {
+    if (student.institute === "commerce") return true;
+    if (student.institute === "computer") return false;
+    const cls = (student.class || "").toLowerCase();
+    const batch = (student.batch || "").toLowerCase();
+    if (cls.includes("commerce") || batch.includes("commerce")) return true;
+    if (Array.isArray(student.courses) && student.courses.length > 0) return false;
+  }
+  return profileInstitute === "commerce";
+}
+
+function feeMatchesCourse(fee, course) {
+  if (!fee || !course) return false;
+  if (fee.courseSlug && course.courseSlug && fee.courseSlug === course.courseSlug) return true;
+  const t = (fee.term || "").toLowerCase();
+  const slug = (course.courseSlug || "").toLowerCase();
+  const name = (course.courseName || "").toLowerCase();
+  return (
+    (slug && t.includes(slug)) ||
+    (name && t.includes(name)) ||
+    (slug.includes("web") && t.includes("web")) ||
+    (slug.includes("python") && t.includes("python"))
+  );
+}
+
+// Synchronize installment schedule breakdown against totalPaid so StudentFees stays accurate
+function syncInstallmentsWithPaid(existingInstallments, totalAmount, totalPaid, paymentDate) {
+  const total = Math.max(0, Number(totalAmount) || 0);
+  let remainingToAllocate = Math.max(0, Number(totalPaid) || 0);
+
+  let baseList =
+    Array.isArray(existingInstallments) && existingInstallments.length > 0
+      ? existingInstallments
+      : [
+          {
+            id: "inst-1",
+            name: "1st Installment",
+            amount: Math.round(total / 2),
+            paidAmount: 0,
+            dueDate: todayIso(),
+            paidDate: "",
+            status: "Due",
+          },
+          {
+            id: "inst-2",
+            name: "2nd Installment",
+            amount: Math.max(0, total - Math.round(total / 2)),
+            paidAmount: 0,
+            dueDate: todayIso(),
+            paidDate: "",
+            status: "Due",
+          },
+        ];
+
+  return baseList.map((inst) => {
+    const instAmt = Math.max(0, Number(inst.amount) || 0);
+    const allocated = instAmt > 0 ? Math.min(instAmt, remainingToAllocate) : 0;
+    remainingToAllocate = Math.max(0, remainingToAllocate - allocated);
+
+    const isPaid = instAmt > 0 && allocated >= instAmt;
+    const isPartial = allocated > 0 && !isPaid;
+
     return {
-      id: `inst-${i + 1}`,
-      name: `${getOrdinal(i + 1)} Installment`,
-      amount: amt,
-      paidAmount: "0",
-      dueDate: due,
-      paidDate: "",
-      status: "Due",
+      ...inst,
+      amount: instAmt,
+      paidAmount: allocated,
+      paidDate: allocated > 0 ? inst.paidDate || paymentDate || todayIso() : "",
+      status: isPaid ? "Paid" : isPartial ? "Partially Paid" : "Due",
     };
   });
-};
-
-const emptyForm = {
-  studentId: "",
-  term: "Annual Tuition Fees",
-  totalAmount: "",
-  amountPaid: "0",
-  dueDate: "",
-  paidDate: todayIso(),
-  payNowInstallment: "none", // "none" | "inst-1" | "inst-2" ... | "all"
-  notes: "",
-  installmentCount: 2,
-  installments: defaultInstallments(2, 0),
-  admissionFeeSource: null,
-};
+}
 
 const statusStyles = {
   Paid: "bg-status-success/10 text-status-success",
@@ -73,31 +122,53 @@ const statusStyles = {
   Overdue: "bg-primary-lightred text-primary-red",
 };
 
-function formatINR(n) {
-  return `₹${Number(n || 0).toLocaleString("en-IN")}`;
-}
+const modeBadgeStyles = {
+  Cash: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  Cheque: "bg-amber-50 text-amber-800 border-amber-200",
+  Online: "bg-blue-50 text-blue-700 border-blue-200",
+};
 
 export default function TeacherFees() {
   const { profile } = useAuth();
   const { selectedYear } = useAcademicYear();
+
   const [students, setStudents] = useState([]);
   const [fees, setFees] = useState([]);
   const [admittedStudents, setAdmittedStudents] = useState([]);
   const [admissions, setAdmissions] = useState([]);
-  const [form, setForm] = useState(emptyForm);
-  const [editingId, setEditingId] = useState(null);
-  const [saving, setSaving] = useState(false);
+
+  // Filter by Class & Batch
   const [filterClass, setFilterClass] = useState("all");
   const [filterBatch, setFilterBatch] = useState("all");
+
+  // Fees Card selection state
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [selectedCourseSlug, setSelectedCourseSlug] = useState("");
+  const [totalInput, setTotalInput] = useState("");
+
+  // "After clicking Pay Now" state
+  const [showPayNow, setShowPayNow] = useState(false);
+  const [payDate, setPayDate] = useState(todayIso());
+  const [payAmount, setPayAmount] = useState("");
+  const [payMode, setPayMode] = useState("Cash"); // "Cash" | "Cheque" | "Online"
+  const [payRemark, setPayRemark] = useState("");
+  const [payReferenceId, setPayReferenceId] = useState("");
+  const [payChequeNo, setPayChequeNo] = useState("");
+  const [payBankName, setPayBankName] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState({ type: "", text: "" });
+
+  // History & Overview tabs below everything
+  const [historyScope, setHistoryScope] = useState("selected"); // "selected" | "all"
   const [statusTab, setStatusTab] = useState("all"); // "all" | "pending" | "paid"
-  const [expandedFeeId, setExpandedFeeId] = useState(null);
 
   useEffect(() => watchAllStudents(setStudents), []);
   useEffect(() => watchAllFees(setFees), []);
   useEffect(() => watchAdmittedStudents(setAdmittedStudents), []);
   useEffect(() => watchAdmissions(setAdmissions), []);
 
-  const staffStudents = React.useMemo(() => {
+  const staffStudents = useMemo(() => {
     const instStudents = filterStudentsByInstitute(students, profile?.institute);
     if (selectedYear && selectedYear !== "all") {
       return instStudents.filter((s) => getRecordAcademicYear(s) === String(selectedYear));
@@ -105,666 +176,764 @@ export default function TeacherFees() {
     return instStudents;
   }, [students, profile?.institute, selectedYear]);
 
-  const studentName = (id) =>
-    students.find((s) => s.id === id || s.uid === id || s.studentId === id)?.name || "Unknown";
-  const studentRoll = (id) => {
-    const s = students.find((st) => st.id === id || st.uid === id || st.studentId === id);
-    return s?.studentId || s?.rollNumber || "—";
-  };
+  const visibleStudents = useMemo(() => {
+    return filterByClassBatch(staffStudents, filterClass, filterBatch);
+  }, [staffStudents, filterClass, filterBatch]);
 
-  const visibleStudents = filterByClassBatch(staffStudents, filterClass, filterBatch);
-  const visibleStudentIds = useMemo(() => {
-    const set = new Set();
-    visibleStudents.forEach((s) => {
-      if (s.id) set.add(s.id);
-      if (s.uid) set.add(s.uid);
-      if (s.studentId) set.add(s.studentId);
-    });
-    return set;
+  const visibleStudentIdSet = useMemo(() => {
+    return new Set(visibleStudents.map((s) => s.id).filter(Boolean));
   }, [visibleStudents]);
-  const visibleFees = fees.filter((f) => visibleStudentIds.has(f.studentId));
 
-  const pendingFees = useMemo(() => {
-    return visibleFees.filter((f) => feeStatus(f) !== "Paid");
-  }, [visibleFees]);
-
-  const paidFees = useMemo(() => {
-    return visibleFees.filter((f) => feeStatus(f) === "Paid");
-  }, [visibleFees]);
-
-  const totalBilled = useMemo(() => {
-    return visibleFees.reduce((sum, f) => sum + Number(f.totalAmount || 0), 0);
-  }, [visibleFees]);
-
-  const totalCollected = useMemo(() => {
-    return visibleFees.reduce((sum, f) => sum + Number(f.amountPaid || 0), 0);
-  }, [visibleFees]);
-
-  const totalRemaining = useMemo(() => {
-    return Math.max(0, totalBilled - totalCollected);
-  }, [totalBilled, totalCollected]);
-
-  // Helper to resolve admission fees for student
+  // Helper: resolve default admission fee when a student doesn't have a fee record yet
   const getAdmissionFeeForStudent = (student, specificCourseSlug) => {
     if (!student) return { fee: 0, source: null };
 
-    if (specificCourseSlug) {
-      if (specificCourseSlug.includes("web")) return { fee: 25000, source: "Web Development Standard Course Fee" };
-      if (specificCourseSlug.includes("python")) return { fee: 20000, source: "Python Programming Standard Course Fee" };
-      if (specificCourseSlug.includes("graphic")) return { fee: 18000, source: "Graphic Design Standard Course Fee" };
-      if (specificCourseSlug.includes("tally")) return { fee: 15000, source: "Tally Prime Standard Course Fee" };
-      if (specificCourseSlug.includes("ccc")) return { fee: 6000, source: "CCC Standard Course Fee" };
-      if (specificCourseSlug.includes("react")) return { fee: 20000, source: "React JS Standard Course Fee" };
-      if (specificCourseSlug.includes("java")) return { fee: 22000, source: "Java Programming Standard Course Fee" };
-      if (specificCourseSlug.includes("excel")) return { fee: 10000, source: "Advance Excel Standard Course Fee" };
+    if (specificCourseSlug && Array.isArray(student.courses)) {
+      const courseObj = student.courses.find((c) => c.courseSlug === specificCourseSlug);
+      if (courseObj && Number(courseObj.fee) > 0) {
+        return { fee: Number(courseObj.fee), source: `${courseObj.courseName} Course Fee` };
+      }
     }
 
-    // 1. Search in admittedStudents collection
+    if (specificCourseSlug) {
+      if (specificCourseSlug.includes("web")) return { fee: 25000, source: "Web Development Standard Fee" };
+      if (specificCourseSlug.includes("python")) return { fee: 20000, source: "Python Standard Fee" };
+      if (specificCourseSlug.includes("graphic")) return { fee: 18000, source: "Graphic Design Standard Fee" };
+      if (specificCourseSlug.includes("tally")) return { fee: 15000, source: "Tally Prime Standard Fee" };
+      if (specificCourseSlug.includes("ccc")) return { fee: 6000, source: "CCC Standard Fee" };
+      if (specificCourseSlug.includes("react")) return { fee: 20000, source: "React JS Standard Fee" };
+      if (specificCourseSlug.includes("java")) return { fee: 22000, source: "Java Standard Fee" };
+      if (specificCourseSlug.includes("excel")) return { fee: 10000, source: "Advance Excel Standard Fee" };
+    }
+
     const adm = admittedStudents.find(
       (a) =>
+        (a.studentRecordId && a.studentRecordId === student.id) ||
         (a.studentId && (a.studentId === student.studentId || a.studentId === student.rollNumber)) ||
         (a.rollNumber && (a.rollNumber === student.rollNumber || a.rollNumber === student.studentId)) ||
-        (a.email && (a.email || "").toLowerCase() === (student.email || "").toLowerCase()) ||
-        (a.mobile && a.mobile === student.mobile) ||
-        (a.fullName && (a.fullName || "").toLowerCase() === (student.name || "").toLowerCase())
+        (a.email && student.email && a.email.toLowerCase() === student.email.toLowerCase()) ||
+        (a.mobile && student.mobile && a.mobile === student.mobile)
     );
-
     if (adm) {
       const fee = Number(adm.courseTotalFees || adm.totalFee || adm.totalFees || 0);
-      if (fee > 0) {
-        return { fee, source: `Admission Record (${adm.programName || adm.rollNumber || "Enrolled"})` };
-      }
+      if (fee > 0) return { fee, source: `Admission Record` };
     }
 
-    // 2. Search in online registrations/admissions
     const reg = admissions.find(
       (a) =>
-        (a.email && (a.email || "").toLowerCase() === (student.email || "").toLowerCase()) ||
-        (a.mobile && a.mobile === student.mobile) ||
-        (a.fullName && (a.fullName || "").toLowerCase() === (student.name || "").toLowerCase())
+        a.admittedStudentId === student.id ||
+        (a.email && student.email && a.email.toLowerCase() === student.email.toLowerCase()) ||
+        (a.mobile && student.mobile && a.mobile === student.mobile)
     );
-
     if (reg) {
       const fee = Number(reg.courseTotalFees || reg.totalFee || reg.totalFees || 0);
-      if (fee > 0) {
-        return { fee, source: `Registration Record (${reg.programName || "Application"})` };
-      }
+      if (fee > 0) return { fee, source: `Registration Record` };
     }
 
-    // 3. Check student's own fee record
+    if (Number(student.courseTotalFees) > 0) {
+      return { fee: Number(student.courseTotalFees), source: "Student Profile" };
+    }
     if (student.fee?.total && Number(student.fee.total) > 0) {
-      return { fee: Number(student.fee.total), source: "Student Profile Default" };
+      return { fee: Number(student.fee.total), source: "Student Profile" };
     }
 
-    // 4. Default by course / institute
     const cls = (student.class || student.batch || "").toLowerCase();
-    if (cls.includes("web")) return { fee: 25000, source: "Web Development Standard Course Fee" };
-    if (cls.includes("python")) return { fee: 20000, source: "Python Programming Standard Course Fee" };
-    if (cls.includes("graphic")) return { fee: 18000, source: "Graphic Design Standard Course Fee" };
-    if (cls.includes("tally")) return { fee: 15000, source: "Tally Prime Standard Course Fee" };
-    if (cls.includes("ccc")) return { fee: 6000, source: "CCC Standard Course Fee" };
-    if (cls.includes("12th")) return { fee: 22000, source: "12th Commerce Annual Standard Fee" };
-    if (cls.includes("11th")) return { fee: 20000, source: "11th Commerce Annual Standard Fee" };
-    if (student.institute === "computer") return { fee: 25000, source: "Computer Institute Standard Fee" };
-    return { fee: 22000, source: "Commerce Institute Standard Fee" };
+    if (cls.includes("web")) return { fee: 25000, source: "Standard Fee" };
+    if (cls.includes("python")) return { fee: 20000, source: "Standard Fee" };
+    if (cls.includes("graphic")) return { fee: 18000, source: "Standard Fee" };
+    if (cls.includes("tally")) return { fee: 15000, source: "Standard Fee" };
+    if (cls.includes("ccc")) return { fee: 6000, source: "Standard Fee" };
+    if (cls.includes("12th")) return { fee: 22000, source: "12th Commerce Standard Fee" };
+    if (cls.includes("11th")) return { fee: 20000, source: "11th Commerce Standard Fee" };
+    if (student.institute === "computer") return { fee: 25000, source: "Computer Standard Fee" };
+    return { fee: 22000, source: "Commerce Standard Fee" };
   };
 
-  // Student selection handler — auto-populates Total Amount from Admission Fees
-  const handleStudentSelect = (studentId, requestedCourseSlug) => {
-    if (!studentId) {
-      setForm(emptyForm);
-      setEditingId(null);
+  // Clear student selection if filters exclude them
+  useEffect(() => {
+    if (selectedStudentId && !visibleStudentIdSet.has(selectedStudentId)) {
+      setSelectedStudentId("");
+      setSelectedCourseSlug("");
+      setTotalInput("");
+      setShowPayNow(false);
+    }
+  }, [selectedStudentId, visibleStudentIdSet]);
+
+  const selectedStudentObj = useMemo(() => {
+    return students.find((s) => s.id === selectedStudentId) || null;
+  }, [students, selectedStudentId]);
+
+  const isSelectedCommerce = useMemo(() => {
+    return isCommerceStudentRecord(selectedStudentObj, profile?.institute);
+  }, [selectedStudentObj, profile?.institute]);
+
+  const activeCourseObj = useMemo(() => {
+    if (!selectedStudentObj || isSelectedCommerce) return null;
+    if (!Array.isArray(selectedStudentObj.courses) || selectedStudentObj.courses.length === 0) {
+      return null;
+    }
+    return (
+      selectedStudentObj.courses.find((c) => c.courseSlug === selectedCourseSlug) ||
+      (filterClass !== "all" && selectedStudentObj.courses.find((c) => c.courseSlug === filterClass)) ||
+      selectedStudentObj.courses[0]
+    );
+  }, [selectedStudentObj, isSelectedCommerce, selectedCourseSlug, filterClass]);
+
+  // All fees owned by visible students
+  const visibleFees = useMemo(() => {
+    return fees.filter((f) => {
+      const owner = findStudentForFee(f, students);
+      return owner ? visibleStudentIdSet.has(owner.id) : false;
+    });
+  }, [fees, students, visibleStudentIdSet]);
+
+  // Fees belonging to the currently selected student (and course if multi-course computer)
+  const matchingFeesForSelection = useMemo(() => {
+    if (!selectedStudentObj) return [];
+    const studentOwnedFees = fees.filter((f) => {
+      const owner = findStudentForFee(f, students);
+      return owner?.id === selectedStudentObj.id;
+    });
+
+    if (isSelectedCommerce || !activeCourseObj) {
+      return studentOwnedFees;
+    }
+
+    const courseMatched = studentOwnedFees.filter((f) => feeMatchesCourse(f, activeCourseObj));
+    if (courseMatched.length > 0) return courseMatched;
+    if (selectedStudentObj.courses?.length <= 1) return studentOwnedFees;
+    return [];
+  }, [fees, students, selectedStudentObj, isSelectedCommerce, activeCourseObj]);
+
+  const activeFee = matchingFeesForSelection[0] || null;
+  const hasDuplicateFeesForSelection = matchingFeesForSelection.length > 1;
+
+  // Sync Total input whenever selected student / course / activeFee changes
+  useEffect(() => {
+    if (!selectedStudentObj) {
+      setTotalInput("");
+      return;
+    }
+    if (activeFee) {
+      setTotalInput(String(Number(activeFee.totalAmount || 0)));
+    } else {
+      const { fee } = getAdmissionFeeForStudent(selectedStudentObj, activeCourseObj?.courseSlug);
+      setTotalInput(String(fee || 0));
+    }
+  }, [selectedStudentObj?.id, activeCourseObj?.courseSlug, activeFee?.id, activeFee?.totalAmount]);
+
+  const numericTotal = Math.max(0, Number(totalInput) || 0);
+  const numericPaid = activeFee ? Math.max(0, Number(activeFee.amountPaid || 0)) : 0;
+  const numericRemaining = Math.max(0, numericTotal - numericPaid);
+  const isTotalModified = Boolean(
+    selectedStudentObj && activeFee && Number(totalInput || 0) !== Number(activeFee.totalAmount || 0)
+  );
+
+  // Student selection handler
+  const handleSelectStudent = (newStudentId) => {
+    setFeedback({ type: "", text: "" });
+    setShowPayNow(false);
+    setPayAmount("");
+    setPayRemark("");
+    setPayReferenceId("");
+    setPayChequeNo("");
+    setPayBankName("");
+    setSelectedStudentId(newStudentId);
+
+    if (!newStudentId) {
+      setSelectedCourseSlug("");
+      setTotalInput("");
       return;
     }
 
-    const sel = students.find((s) => s.id === studentId || s.uid === studentId || s.studentId === studentId);
-    if (!sel) return;
-
-    const isCommerce =
-      sel.institute === "commerce" ||
-      (sel.class && sel.class.toLowerCase().includes("commerce")) ||
-      (sel.batch && sel.batch.toLowerCase().includes("commerce")) ||
-      profile?.institute === "commerce";
-
-    // For Commerce students, check for an existing fee using all alias IDs
-    const selAliases = new Set([sel.id, sel.uid, sel.studentId, sel.rollNumber].filter(Boolean));
-    if (isCommerce) {
-      const existingFee = fees.find((f) => selAliases.has(f.studentId));
-      if (existingFee && !editingId) {
-        startEdit(existingFee);
-        return;
-      }
+    const st = students.find((s) => s.id === newStudentId);
+    if (st && !isCommerceStudentRecord(st, profile?.institute) && Array.isArray(st.courses) && st.courses.length > 0) {
+      const preferredCourse =
+        (filterClass !== "all" && st.courses.find((c) => c.courseSlug === filterClass)?.courseSlug) ||
+        st.courses[0].courseSlug;
+      setSelectedCourseSlug(preferredCourse);
+    } else {
+      setSelectedCourseSlug("");
     }
+    setHistoryScope("selected");
+  };
 
-    // For Computer students with multiple courses:
-    let feeTerm = isCommerce ? "Annual Tuition Fees" : `${sel.class || "Course"} Course Fee`;
-    let activeCourse = null;
-    if (!isCommerce && Array.isArray(sel.courses) && sel.courses.length > 0) {
-      activeCourse =
-        sel.courses.find((c) => c.courseSlug === requestedCourseSlug) ||
-        (filterClass !== "all" && sel.courses.find((c) => c.courseSlug === filterClass)) ||
-        sel.courses[0];
-      feeTerm = `${activeCourse.courseName} Course Fee`;
+  const handleOpenPayNow = () => {
+    if (!selectedStudentObj) {
+      setFeedback({ type: "error", text: "Please select a student first." });
+      return;
+    }
+    setFeedback({ type: "", text: "" });
+    setPayDate(todayIso());
+    setPayAmount(numericRemaining > 0 ? String(numericRemaining) : "");
+    setPayMode("Cash");
+    setPayRemark("");
+    setPayReferenceId("");
+    setPayChequeNo("");
+    setPayBankName("");
+    setShowPayNow(true);
+  };
 
-      // Check if a fee for THIS specific course already exists
-      const existingCourseFee = fees.find((f) => {
-        if (!selAliases.has(f.studentId)) return false;
-        const t = (f.term || "").toLowerCase();
-        return (
-          t.includes(activeCourse.courseSlug) ||
-          t.includes(activeCourse.courseName.toLowerCase()) ||
-          (activeCourse.courseSlug.includes("web") && t.includes("web")) ||
-          (activeCourse.courseSlug.includes("python") && t.includes("python"))
-        );
+  // Save/update Total fee without recording a payment yet
+  const handleSaveTotalOnly = async () => {
+    if (!selectedStudentObj) return;
+    if (numericTotal < numericPaid) {
+      setFeedback({
+        type: "error",
+        text: `Total fee (${formatINR(numericTotal)}) cannot be less than already paid amount (${formatINR(numericPaid)}).`,
       });
-
-      if (existingCourseFee && (!editingId || editingId !== existingCourseFee.id)) {
-        startEdit(existingCourseFee);
-        return;
-      }
+      return;
     }
-
-    const { fee, source } = getAdmissionFeeForStudent(sel, activeCourse?.courseSlug);
-    const count = form.installmentCount || 2;
-    const insts = defaultInstallments(count, fee);
-    const finalDue = insts[insts.length - 1]?.dueDate || "";
-
-    setForm({
-      ...form,
-      studentId: sel.id || studentId,
-      selectedCourseSlug: activeCourse?.courseSlug || "",
-      term: feeTerm,
-      totalAmount: String(fee),
-      amountPaid: "0",
-      dueDate: finalDue,
-      paidDate: todayIso(),
-      payNowInstallment: "none",
-      installmentCount: count,
-      installments: insts,
-      admissionFeeSource: source,
-    });
-  };
-
-  const handleTotalAmountChange = (newTotal) => {
-    setForm((prev) => ({
-      ...prev,
-      totalAmount: newTotal,
-      admissionFeeSource: null, // manual override
-    }));
-  };
-
-  const handleDivideEqually = () => {
-    const tot = Number(form.totalAmount) || 0;
-    const c = Math.max(1, form.installments.length || 1);
-    const part = tot > 0 ? Math.floor(tot / c) : 0;
-
-    const updated = form.installments.map((inst, i) => {
-      const amt = i === c - 1 && tot > 0 ? tot - part * (c - 1) : part;
-      const isPaid = inst.status === "Paid";
-      return {
-        ...inst,
-        amount: amt,
-        paidAmount: isPaid ? amt : inst.paidAmount,
-      };
-    });
-
-    const newPaid = updated.reduce((sum, item) => sum + (Number(item.paidAmount) || 0), 0);
-    setForm((prev) => ({
-      ...prev,
-      installments: updated,
-      amountPaid: String(newPaid),
-    }));
-  };
-
-  const handleInstallmentCountChange = (count) => {
-    const c = Math.max(1, Number(count) || 1);
-    let newInst = [...form.installments];
-
-    if (c < newInst.length) {
-      newInst = newInst.slice(0, c);
-    } else if (c > newInst.length) {
-      for (let i = newInst.length; i < c; i++) {
-        const id = `inst-${i + 1}`;
-        newInst.push({
-          id,
-          name: `${getOrdinal(i + 1)} Installment`,
-          amount: "",
-          paidAmount: 0,
-          dueDate: form.dueDate || "",
-          paidDate: "",
-          status: "Due",
-        });
-      }
-    }
-
-    const newPaid = newInst.reduce((sum, item) => sum + (Number(item.paidAmount) || 0), 0);
-
-    setForm({
-      ...form,
-      installmentCount: c,
-      installments: newInst,
-      amountPaid: String(newPaid),
-    });
-  };
-
-  // Selector for "Which installment has to pay now"
-  const handlePayNowSelect = (selectedOption) => {
-    const pDate = form.paidDate || todayIso();
-
-    const updated = form.installments.map((inst) => {
-      if (selectedOption === "all") {
-        return {
-          ...inst,
-          paidAmount: inst.amount,
-          paidDate: inst.paidDate || pDate,
-          status: "Paid",
-        };
-      }
-      if (selectedOption === inst.id) {
-        return {
-          ...inst,
-          paidAmount: inst.amount,
-          paidDate: pDate,
-          status: "Paid",
-        };
-      }
-      if (selectedOption === "none") {
-        // Reset to due
-        return {
-          ...inst,
-          paidAmount: 0,
-          paidDate: "",
-          status: "Due",
-        };
-      }
-      return inst;
-    });
-
-    const newPaid = updated.reduce((sum, item) => sum + (Number(item.paidAmount) || 0), 0);
-
-    setForm({
-      ...form,
-      payNowInstallment: selectedOption,
-      installments: updated,
-      amountPaid: String(newPaid),
-    });
-  };
-
-  const handlePaidDateChange = (newPaidDate) => {
-    const updated = form.installments.map((inst) => {
-      if (form.payNowInstallment === "all" || form.payNowInstallment === inst.id) {
-        return { ...inst, paidDate: newPaidDate };
-      }
-      return inst;
-    });
-
-    setForm({
-      ...form,
-      paidDate: newPaidDate,
-      installments: updated,
-    });
-  };
-
-  const handleDueDateChange = (newDueDate) => {
-    const updated = form.installments.map((inst) => {
-      if (form.payNowInstallment === inst.id || !inst.dueDate) {
-        return { ...inst, dueDate: newDueDate };
-      }
-      return inst;
-    });
-
-    setForm({
-      ...form,
-      dueDate: newDueDate,
-      installments: updated,
-    });
-  };
-
-  const handleInstallmentFieldChange = (idx, field, val) => {
-    const updated = [...form.installments];
-    const current = { ...updated[idx], [field]: val };
-
-    if (field === "paidAmount") {
-      const p = Number(val) || 0;
-      const a = Number(current.amount) || 0;
-      if (p >= a && a > 0) {
-        current.status = "Paid";
-        current.paidDate = current.paidDate || form.paidDate || todayIso();
-      } else if (p > 0) {
-        current.status = "Partially Paid";
-      } else {
-        current.status = "Due";
-      }
-    } else if (field === "amount") {
-      const a = Number(val) || 0;
-      const p = Number(current.paidAmount) || 0;
-      if (p >= a && a > 0) {
-        current.status = "Paid";
-      } else if (p > 0) {
-        current.status = "Partially Paid";
-      }
-    }
-
-    updated[idx] = current;
-    const newPaid = updated.reduce((sum, item) => sum + (Number(item.paidAmount) || 0), 0);
-
-    setForm({
-      ...form,
-      installments: updated,
-      // Retain the user-defined total fee without overwriting!
-      amountPaid: String(newPaid),
-    });
-  };
-
-  const handleAddInstallment = () => {
-    const nextIdx = form.installments.length + 1;
-    const currentSum = form.installments.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
-    const remaining = Math.max(0, (Number(form.totalAmount) || 0) - currentSum);
-
-    const newInst = {
-      id: `inst-${nextIdx}`,
-      name: `${getOrdinal(nextIdx)} Installment`,
-      amount: remaining > 0 ? remaining : "",
-      paidAmount: "0",
-      dueDate: form.dueDate || "",
-      paidDate: "",
-      status: "Due",
-    };
-    setForm((prev) => ({
-      ...prev,
-      installmentCount: prev.installments.length + 1,
-      installments: [...prev.installments, newInst],
-    }));
-  };
-
-  const handleRemoveInstallment = (idxToRemove) => {
-    if (form.installments.length <= 1) return;
-    const updated = form.installments.filter((_, idx) => idx !== idxToRemove);
-    const newPaid = updated.reduce((sum, item) => sum + (Number(item.paidAmount) || 0), 0);
-    setForm((prev) => ({
-      ...prev,
-      installmentCount: updated.length,
-      installments: updated,
-      amountPaid: String(newPaid),
-    }));
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
     setSaving(true);
+    setFeedback({ type: "", text: "" });
     try {
-      const cleanInstallments = form.installments.map((inst, i) => {
-        const amt = Number(inst.amount) || 0;
-        const paid = Number(inst.paidAmount) || 0;
-        const isPaid = paid >= amt && amt > 0;
-        return {
-          id: inst.id || `inst-${i + 1}`,
-          name: inst.name || `Installment ${i + 1}`,
-          amount: amt,
-          paidAmount: paid,
-          dueDate: inst.dueDate || form.dueDate,
-          paidDate: inst.paidDate || (isPaid ? form.paidDate || todayIso() : ""),
-          status: isPaid ? "Paid" : paid > 0 ? "Partially Paid" : "Due",
-        };
-      });
+      const termName = isSelectedCommerce
+        ? "Annual Tuition Fees"
+        : activeCourseObj
+        ? `${activeCourseObj.courseName} Course Fee`
+        : `${selectedStudentObj.class || "Course"} Fee`;
 
-      const totalAmt = Number(form.totalAmount) > 0 ? Number(form.totalAmount) : cleanInstallments.reduce((sum, i) => sum + i.amount, 0);
-      const totalPd = cleanInstallments.reduce((sum, i) => sum + i.paidAmount, 0) || Number(form.amountPaid) || 0;
-
-      const selStudent = students.find((s) => s.id === form.studentId || s.uid === form.studentId || s.studentId === form.studentId);
-      const isCommerce =
-        selStudent?.institute === "commerce" ||
-        (selStudent?.class && selStudent.class.toLowerCase().includes("commerce")) ||
-        (selStudent?.batch && selStudent.batch.toLowerCase().includes("commerce")) ||
-        profile?.institute === "commerce";
-
-      const finalTerm = isCommerce ? "Annual Tuition Fees" : (form.term || "Course Fee");
-
-      const payload = {
-        studentId: form.studentId,
-        term: finalTerm,
-        totalAmount: totalAmt,
-        amountPaid: totalPd,
-        dueDate: form.dueDate,
-        notes: form.notes,
-        installments: cleanInstallments,
-        academicYear: selectedYear !== "all" ? selectedYear : "2026",
-      };
-
-      // For Commerce students, ensure there's only ONE fee record per student
-      const existingCommerceFee = isCommerce && !editingId
-        ? fees.find((f) => f.studentId === form.studentId || (selStudent && (f.studentId === selStudent.id || f.studentId === selStudent.uid || f.studentId === selStudent.studentId)))
-        : null;
-
-      if (editingId) {
-        await updateFeeRecord(editingId, payload);
-        logActivity({
-          staffId: profile?.id,
-          staffName: profile?.name,
-          institute: profile?.institute,
-          message: `updated fee record (${finalTerm}) with installments for ${studentName(form.studentId)}`,
-        });
-      } else if (existingCommerceFee) {
-        await updateFeeRecord(existingCommerceFee.id, payload);
-        logActivity({
-          staffId: profile?.id,
-          staffName: profile?.name,
-          institute: profile?.institute,
-          message: `updated fee record (${finalTerm}) with installments for ${studentName(form.studentId)}`,
+      if (activeFee) {
+        const updatedInstallments = syncInstallmentsWithPaid(
+          activeFee.installments,
+          numericTotal,
+          numericPaid,
+          todayIso()
+        );
+        await updateFeeRecord(activeFee.id, {
+          totalAmount: numericTotal,
+          installments: updatedInstallments,
         });
       } else {
-        await addFeeRecord(payload);
-        logActivity({
-          staffId: profile?.id,
-          staffName: profile?.name,
-          institute: profile?.institute,
-          message: `added fee record (${finalTerm}) with installments for ${studentName(form.studentId)}`,
+        const updatedInstallments = syncInstallmentsWithPaid([], numericTotal, 0, todayIso());
+        await addFeeRecord({
+          studentId: selectedStudentObj.id,
+          term: termName,
+          courseSlug: activeCourseObj?.courseSlug || selectedStudentObj.batch,
+          totalAmount: numericTotal,
+          amountPaid: 0,
+          dueDate: `${selectedYear !== "all" ? selectedYear : new Date().getFullYear()}-12-31`,
+          installments: updatedInstallments,
+          paymentHistory: [],
+          academicYear: selectedYear !== "all" ? selectedYear : "2026",
         });
       }
-      setForm(emptyForm);
-      setEditingId(null);
+
+      logActivity({
+        staffId: profile?.id,
+        staffName: profile?.name,
+        institute: profile?.institute,
+        message: `updated total fee to ${formatINR(numericTotal)} for ${selectedStudentObj.name}`,
+      });
+      setFeedback({ type: "success", text: `Total fee updated to ${formatINR(numericTotal)} for ${selectedStudentObj.name}.` });
     } catch (err) {
-      alert("Failed to save: " + err.message);
+      setFeedback({ type: "error", text: err.message || "Failed to update total fee." });
     } finally {
       setSaving(false);
     }
   };
 
-  const startEdit = (f) => {
-    const insts = getFeeInstallments(f);
-    const selStudent = students.find((s) => s.id === f.studentId || s.uid === f.studentId || s.studentId === f.studentId);
-    const feeInfo = getAdmissionFeeForStudent(selStudent);
+  // Submit payment after clicking PAY NOW
+  const handleConfirmPayment = async (e) => {
+    e.preventDefault();
+    if (!selectedStudentObj) return;
 
-    const isCommerce =
-      selStudent?.institute === "commerce" ||
-      (selStudent?.class && selStudent.class.toLowerCase().includes("commerce")) ||
-      (selStudent?.batch && selStudent.batch.toLowerCase().includes("commerce")) ||
-      profile?.institute === "commerce" ||
-      (f.term && f.term.toLowerCase().includes("tuition"));
+    const amt = Number(payAmount);
+    if (!payDate) {
+      setFeedback({ type: "error", text: "Please choose the payment Date." });
+      return;
+    }
+    if (!amt || amt <= 0) {
+      setFeedback({ type: "error", text: "Please enter a valid payment Amount greater than 0." });
+      return;
+    }
+    if (numericTotal <= 0) {
+      setFeedback({ type: "error", text: "Please enter a valid Total fee amount first." });
+      return;
+    }
+    if (amt > numericRemaining) {
+      setFeedback({
+        type: "error",
+        text: `Payment amount (${formatINR(amt)}) exceeds remaining fee balance (${formatINR(numericRemaining)}).`,
+      });
+      return;
+    }
+    if (payMode === "Online" && !payReferenceId.trim()) {
+      setFeedback({ type: "error", text: "Please enter the Reference ID for Online payment." });
+      return;
+    }
+    if (payMode === "Cheque" && (!payChequeNo.trim() || !payBankName.trim())) {
+      setFeedback({ type: "error", text: "Please enter both Cheque No and Bank Name for Cheque payment." });
+      return;
+    }
 
-    const finalTerm = isCommerce ? "Annual Tuition Fees" : (f.term || "Course Fee");
+    setSaving(true);
+    setFeedback({ type: "", text: "" });
+    try {
+      const paymentEntry = {
+        id: genPaymentId(),
+        date: payDate,
+        amount: amt,
+        mode: payMode,
+        remark: payRemark.trim(),
+        referenceId: payMode === "Online" ? payReferenceId.trim() : "",
+        chequeNo: payMode === "Cheque" ? payChequeNo.trim() : "",
+        bankName: payMode === "Cheque" ? payBankName.trim() : "",
+        recordedBy: profile?.name || "Staff",
+        recordedAt: Date.now(),
+      };
 
-    // Look for next due installment
-    const nextDue = insts.find((i) => i.status !== "Paid" && Number(i.paidAmount || 0) < Number(i.amount));
+      const newPaid = numericPaid + amt;
+      const existingHistory = Array.isArray(activeFee?.paymentHistory) ? [...activeFee.paymentHistory] : [];
 
-    const targetCourse = selStudent?.courses?.find(
-      (c) =>
-        (f.term || "").toLowerCase().includes(c.courseSlug) ||
-        (f.term || "").toLowerCase().includes(c.courseName.toLowerCase()) ||
-        (c.courseSlug.includes("web") && (f.term || "").toLowerCase().includes("web")) ||
-        (c.courseSlug.includes("python") && (f.term || "").toLowerCase().includes("python"))
-    );
-
-    setForm({
-      studentId: f.studentId,
-      selectedCourseSlug: targetCourse?.courseSlug || "",
-      term: finalTerm,
-      totalAmount: String(f.totalAmount),
-      amountPaid: String(f.amountPaid),
-      dueDate: f.dueDate || "",
-      paidDate: todayIso(),
-      payNowInstallment: nextDue ? nextDue.id : "none",
-      notes: f.notes || "",
-      installmentCount: insts.length || 2,
-      admissionFeeSource: feeInfo.source,
-      installments: insts.map((i) => ({
-        id: i.id,
-        name: i.name,
-        amount: String(i.amount),
-        paidAmount: String(i.paidAmount || 0),
-        dueDate: i.dueDate || "",
-        paidDate: i.paidDate || "",
-        status: i.status || "Due",
-      })),
-    });
-    setEditingId(f.id);
-    window.scrollTo({ top: 300, behavior: "smooth" });
-  };
-
-  const handleMarkInstallmentPaid = async (fee, instId) => {
-    const installments = getFeeInstallments(fee).map((inst) => {
-      if (inst.id === instId) {
-        return {
-          ...inst,
-          paidAmount: inst.amount,
-          status: "Paid",
-          paidDate: todayIso(),
-        };
+      // Preserve any historical paid amount recorded before paymentHistory tracking existed
+      const recordedHistorySum = existingHistory.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      if (numericPaid > recordedHistorySum && existingHistory.length === 0) {
+        existingHistory.push({
+          id: genPaymentId(),
+          date: activeFee?.createdAt ? new Date(activeFee.createdAt).toISOString().slice(0, 10) : payDate,
+          amount: numericPaid,
+          mode: "Cash",
+          remark: "Previous / Opening paid balance",
+          referenceId: "",
+          chequeNo: "",
+          bankName: "",
+          recordedBy: "System",
+          recordedAt: activeFee?.createdAt || Date.now() - 1000,
+        });
       }
-      return inst;
-    });
-    const newPaid = installments.reduce((sum, i) => sum + Number(i.paidAmount || 0), 0);
-    await updateFeeRecord(fee.id, {
-      installments,
-      amountPaid: newPaid,
-    });
+
+      const nextHistory = [...existingHistory, paymentEntry];
+      const nextInstallments = syncInstallmentsWithPaid(
+        activeFee?.installments,
+        numericTotal,
+        newPaid,
+        payDate
+      );
+
+      const termName = isSelectedCommerce
+        ? "Annual Tuition Fees"
+        : activeCourseObj
+        ? `${activeCourseObj.courseName} Course Fee`
+        : activeFee?.term || `${selectedStudentObj.class || "Course"} Fee`;
+
+      const modeInfo =
+        payMode === "Online"
+          ? `Online (Ref: ${payReferenceId.trim()})`
+          : payMode === "Cheque"
+          ? `Cheque (#${payChequeNo.trim()}, ${payBankName.trim()})`
+          : "Cash";
+
+      if (activeFee) {
+        await updateFeeRecord(activeFee.id, {
+          totalAmount: numericTotal,
+          amountPaid: newPaid,
+          paymentHistory: nextHistory,
+          installments: nextInstallments,
+          notes: payRemark.trim()
+            ? `Last payment (${payDate}): ${formatINR(amt)} via ${modeInfo} — ${payRemark.trim()}`
+            : activeFee.notes,
+        });
+      } else {
+        await addFeeRecord({
+          studentId: selectedStudentObj.id,
+          term: termName,
+          courseSlug: activeCourseObj?.courseSlug || selectedStudentObj.batch,
+          totalAmount: numericTotal,
+          amountPaid: newPaid,
+          dueDate: `${selectedYear !== "all" ? selectedYear : new Date().getFullYear()}-12-31`,
+          notes: payRemark.trim()
+            ? `Payment (${payDate}): ${formatINR(amt)} via ${modeInfo} — ${payRemark.trim()}`
+            : `Payment recorded via ${modeInfo}`,
+          installments: nextInstallments,
+          paymentHistory: nextHistory,
+          academicYear: selectedYear !== "all" ? selectedYear : "2026",
+        });
+      }
+
+      logActivity({
+        staffId: profile?.id,
+        staffName: profile?.name,
+        institute: profile?.institute,
+        message: `recorded ${formatINR(amt)} fee payment (${modeInfo}) for ${selectedStudentObj.name}`,
+      });
+
+      setShowPayNow(false);
+      setPayAmount("");
+      setPayRemark("");
+      setPayReferenceId("");
+      setPayChequeNo("");
+      setPayBankName("");
+      setFeedback({
+        type: "success",
+        text: `Payment of ${formatINR(amt)} recorded for ${selectedStudentObj.name} via ${modeInfo}.`,
+      });
+    } catch (err) {
+      setFeedback({ type: "error", text: err.message || "Failed to save payment." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Merge legacy duplicate fee records if any exist from previous bug
+  const handleMergeDuplicateFees = async () => {
+    if (!selectedStudentObj || matchingFeesForSelection.length <= 1) return;
+    if (
+      !window.confirm(
+        `Merge ${matchingFeesForSelection.length} duplicate fee entries for ${selectedStudentObj.name} into a single clean record?`
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      const primary = matchingFeesForSelection[0];
+      const extras = matchingFeesForSelection.slice(1);
+
+      const mergedHistory = [];
+      const seenIds = new Set();
+      matchingFeesForSelection.forEach((f) => {
+        const hist = Array.isArray(f.paymentHistory) ? f.paymentHistory : [];
+        if (hist.length > 0) {
+          hist.forEach((h) => {
+            if (!seenIds.has(h.id)) {
+              seenIds.add(h.id);
+              mergedHistory.push(h);
+            }
+          });
+        } else if (Number(f.amountPaid || 0) > 0) {
+          mergedHistory.push({
+            id: genPaymentId(),
+            date: f.createdAt ? new Date(f.createdAt).toISOString().slice(0, 10) : todayIso(),
+            amount: Number(f.amountPaid || 0),
+            mode: "Cash",
+            remark: f.notes || "Merged previous payment",
+            recordedBy: "System",
+            recordedAt: f.createdAt || Date.now(),
+          });
+        }
+      });
+
+      const mergedPaid = mergedHistory.reduce((s, h) => s + (Number(h.amount) || 0), 0);
+      const mergedTotal = Math.max(
+        ...matchingFeesForSelection.map((f) => Number(f.totalAmount) || 0),
+        mergedPaid
+      );
+      const syncedInst = syncInstallmentsWithPaid(primary.installments, mergedTotal, mergedPaid, todayIso());
+
+      await updateFeeRecord(primary.id, {
+        totalAmount: mergedTotal,
+        amountPaid: mergedPaid,
+        paymentHistory: mergedHistory,
+        installments: syncedInst,
+      });
+
+      for (const extra of extras) {
+        await deleteFeeRecord(extra.id);
+      }
+
+      setFeedback({
+        type: "success",
+        text: `Merged ${matchingFeesForSelection.length} duplicate entries for ${selectedStudentObj.name} cleanly.`,
+      });
+    } catch (err) {
+      setFeedback({ type: "error", text: err.message || "Failed to merge duplicates." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Delete a specific payment transaction from payment history
+  const handleDeletePaymentEntry = async (feeRecord, paymentId) => {
+    const owner = findStudentForFee(feeRecord, students);
+    if (
+      !window.confirm(
+        `Remove this payment entry for ${owner?.name || "this student"}? Paid and Remaining balances will recalculate automatically.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const existingHistory = Array.isArray(feeRecord.paymentHistory) ? feeRecord.paymentHistory : [];
+      const targetPayment = existingHistory.find((p) => p.id === paymentId);
+      const updatedHistory = existingHistory.filter((p) => p.id !== paymentId);
+
+      const newPaid =
+        updatedHistory.length > 0
+          ? updatedHistory.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+          : Math.max(0, Number(feeRecord.amountPaid || 0) - Number(targetPayment?.amount || 0));
+
+      const updatedInstallments = syncInstallmentsWithPaid(
+        feeRecord.installments,
+        feeRecord.totalAmount,
+        newPaid,
+        todayIso()
+      );
+
+      await updateFeeRecord(feeRecord.id, {
+        amountPaid: newPaid,
+        paymentHistory: updatedHistory,
+        installments: updatedInstallments,
+      });
+
+      logActivity({
+        staffId: profile?.id,
+        staffName: profile?.name,
+        institute: profile?.institute,
+        message: `deleted a ${formatINR(targetPayment?.amount || 0)} payment history entry for ${owner?.name || "student"}`,
+      });
+    } catch (err) {
+      setFeedback({ type: "error", text: "Failed to delete payment entry: " + err.message });
+    }
+  };
+
+  const handleDeleteFeeRecord = async (feeRecord) => {
+    const owner = findStudentForFee(feeRecord, students);
+    if (
+      !window.confirm(
+        `Delete the fee record "${feeRecord.term || "Fees"}" for ${owner?.name || "this student"}?`
+      )
+    ) {
+      return;
+    }
+    await deleteFeeRecord(feeRecord.id);
     logActivity({
       staffId: profile?.id,
       staffName: profile?.name,
       institute: profile?.institute,
-      message: `marked an installment paid for ${studentName(fee.studentId)}`,
+      message: `deleted fee record "${feeRecord.term || "Fees"}" for ${owner?.name || "student"}`,
     });
   };
 
-  const handleDelete = async (id) => {
-    if (!confirm("Delete this fee record?")) return;
-    const f = fees.find((fee) => fee.id === id);
-    await deleteFeeRecord(id);
-    logActivity({
-      staffId: profile?.id,
-      staffName: profile?.name,
-      institute: profile?.institute,
-      message: `deleted the fee record "${f?.term || "a fee record"}" for ${studentName(f?.studentId)}`,
+  // Build flat chronological payment history rows
+  const allPaymentHistoryRows = useMemo(() => {
+    const sourceFees =
+      selectedStudentObj && historyScope === "selected" ? matchingFeesForSelection : visibleFees;
+
+    const rows = [];
+    sourceFees.forEach((fee) => {
+      const owner = findStudentForFee(fee, students);
+      const hist = Array.isArray(fee.paymentHistory) ? fee.paymentHistory : [];
+      const histSum = hist.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+
+      hist.forEach((p) => {
+        rows.push({
+          ...p,
+          feeRecord: fee,
+          student: owner,
+          term: fee.term || "Annual Tuition Fees",
+          canDelete: true,
+        });
+      });
+
+      // Fallback row if amountPaid > recorded history (e.g. legacy fee records without paymentHistory array)
+      const unaccountedPaid = Math.max(0, Number(fee.amountPaid || 0) - histSum);
+      if (unaccountedPaid > 0) {
+        const insts = getFeeInstallments(fee);
+        const firstPaidInst = insts.find((i) => Number(i.paidAmount) > 0 && i.paidDate);
+        rows.push({
+          id: `legacy_${fee.id}`,
+          date:
+            firstPaidInst?.paidDate ||
+            (fee.createdAt ? new Date(fee.createdAt).toISOString().slice(0, 10) : "—"),
+          amount: unaccountedPaid,
+          mode: "Cash",
+          remark: fee.notes || "Recorded payment balance",
+          referenceId: "",
+          chequeNo: "",
+          bankName: "",
+          recordedBy: "Prior Record",
+          recordedAt: fee.createdAt || 0,
+          feeRecord: fee,
+          student: owner,
+          term: fee.term || "Annual Tuition Fees",
+          canDelete: false,
+        });
+      }
     });
-  };
+
+    return rows.sort((a, b) => {
+      const dateCmp = String(b.date || "").localeCompare(String(a.date || ""));
+      if (dateCmp !== 0) return dateCmp;
+      return (b.recordedAt || 0) - (a.recordedAt || 0);
+    });
+  }, [selectedStudentObj, historyScope, matchingFeesForSelection, visibleFees, students]);
+
+  // Summary metrics across visibleFees
+  const pendingFees = useMemo(() => visibleFees.filter((f) => feeStatus(f) !== "Paid"), [visibleFees]);
+  const paidFees = useMemo(() => visibleFees.filter((f) => feeStatus(f) === "Paid"), [visibleFees]);
+  const totalBilled = useMemo(
+    () => visibleFees.reduce((sum, f) => sum + Number(f.totalAmount || 0), 0),
+    [visibleFees]
+  );
+  const totalCollected = useMemo(
+    () => visibleFees.reduce((sum, f) => sum + Number(f.amountPaid || 0), 0),
+    [visibleFees]
+  );
+  const totalRemainingAll = Math.max(0, totalBilled - totalCollected);
+
+  // Detect duplicate fee records per student+term for badge warning
+  const duplicateFeeIds = useMemo(() => {
+    const seen = new Map();
+    const dupes = new Set();
+    visibleFees.forEach((f) => {
+      const owner = findStudentForFee(f, students);
+      if (!owner) return;
+      const isComm = isCommerceStudentRecord(owner, profile?.institute);
+      const key = isComm
+        ? `${owner.id}::commerce`
+        : `${owner.id}::${(f.courseSlug || f.term || "course").toLowerCase()}`;
+      if (seen.has(key)) {
+        dupes.add(f.id);
+      } else {
+        seen.set(key, f.id);
+      }
+    });
+    return dupes;
+  }, [visibleFees, students, profile?.institute]);
 
   const handleExportFeesExcel = () => {
     const headers = [
-      "Roll No",
+      "Date",
       "Student Name",
+      "Roll No",
       "Fee Particulars",
-      "Class / Course",
-      "Batch",
-      "Installment Amount (₹)",
       "Amount Paid (₹)",
-      "Remaining Fees (₹)",
-      "Payment Status",
-      "Installments (Paid/Total)",
-      "Final Due Date",
-      "Academic Session",
+      "Mode",
+      "Reference / Cheque Details",
+      "Remark",
+      "Recorded By",
     ];
-    const rows = visibleFees.map((f) => {
-      const st = students.find((s) => s.id === f.studentId);
-      const insts = getFeeInstallments(f);
-      const paidCount = insts.filter((i) => i.status === "Paid" || (i.paidAmount >= i.amount && i.amount > 0)).length;
-      const remaining = Math.max(0, Number(f.totalAmount || 0) - Number(f.amountPaid || 0));
-      return [
-        st?.rollNumber || "—",
-        studentName(f.studentId),
-        f.term || "Annual Tuition Fees",
-        st?.class || "—",
-        st?.batch || "—",
-        f.totalAmount,
-        f.amountPaid,
-        remaining,
-        feeStatus(f),
-        `${paidCount}/${insts.length}`,
-        f.dueDate || "—",
-        f.academicYear || selectedYear || "2026",
-      ];
-    });
-    exportToExcelCSV(`Shreeji_Fees_Details_${Date.now()}`, headers, rows);
+    const rows = allPaymentHistoryRows.map((r) => [
+      r.date || "—",
+      r.student?.name || "Unknown",
+      r.student?.rollNumber || r.student?.studentId || "—",
+      r.term,
+      r.amount,
+      r.mode,
+      r.mode === "Online"
+        ? `Ref ID: ${r.referenceId || "—"}`
+        : r.mode === "Cheque"
+        ? `Cheque #${r.chequeNo || "—"} (${r.bankName || "—"})`
+        : "Cash",
+      r.remark || "—",
+      r.recordedBy || "Staff",
+    ]);
+    exportToExcelCSV(`Shreeji_Payment_History_${Date.now()}`, headers, rows);
   };
 
   const handleExportFeesPdf = () => {
     const headers = [
+      "Date",
+      "Student",
       "Roll No",
-      "Student Name",
-      "Fee Particulars",
-      "Class / Course",
-      "Installment Amount",
-      "Amount Paid",
-      "Remaining Fees",
-      "Status",
-      "Installments",
-      "Due Date",
+      "Particulars",
+      "Amount",
+      "Mode",
+      "Ref / Cheque Details",
+      "Remark",
     ];
-    const rows = visibleFees.map((f) => {
-      const st = students.find((s) => s.id === f.studentId);
-      const insts = getFeeInstallments(f);
-      const paidCount = insts.filter((i) => i.status === "Paid" || (i.paidAmount >= i.amount && i.amount > 0)).length;
-      const remaining = Math.max(0, Number(f.totalAmount || 0) - Number(f.amountPaid || 0));
-      return [
-        st?.rollNumber || "—",
-        studentName(f.studentId),
-        f.term || "Annual Tuition Fees",
-        st?.class || "—",
-        formatINR(f.totalAmount),
-        formatINR(f.amountPaid),
-        formatINR(remaining),
-        feeStatus(f),
-        `${paidCount}/${insts.length} Paid`,
-        f.dueDate || "—",
-      ];
-    });
+    const rows = allPaymentHistoryRows.map((r) => [
+      r.date || "—",
+      r.student?.name || "Unknown",
+      r.student?.rollNumber || r.student?.studentId || "—",
+      r.term,
+      formatINR(r.amount),
+      r.mode,
+      r.mode === "Online"
+        ? `Ref: ${r.referenceId || "—"}`
+        : r.mode === "Cheque"
+        ? `Chq #${r.chequeNo || "—"} (${r.bankName || "—"})`
+        : "Cash",
+      r.remark || "—",
+    ]);
     printReportAsPdf({
-      title: "Student Fees & Installment Breakdown",
+      title: "Student Fees & Payment History",
       subtitle: `Session: ${selectedYear === "all" ? "All Sessions" : selectedYear}`,
-      badge: `${visibleFees.length} Fee Plans`,
+      badge: `${allPaymentHistoryRows.length} Payments`,
       headers,
       rows,
       summaryKpis: [
         { label: "Total Billed", value: formatINR(totalBilled) },
         { label: "Total Collected", value: formatINR(totalCollected), color: "green" },
-        { label: "Total Remaining Due", value: formatINR(totalRemaining), color: "red" },
+        { label: "Total Remaining Due", value: formatINR(totalRemainingAll), color: "red" },
         { label: "Pending Accounts", value: pendingFees.length, color: "red" },
       ],
     });
   };
 
-  const selectedStudentObj = students.find(
-    (s) => s.id === form.studentId || s.uid === form.studentId || s.studentId === form.studentId
-  );
+  const displayedOverviewFees =
+    statusTab === "pending" ? pendingFees : statusTab === "paid" ? paidFees : visibleFees;
 
   return (
-    <div className="flex flex-col gap-8">
-      <div>
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-pill bg-blue-50 text-blue-700 border border-blue-200">
-            Session: {selectedYear === "all" ? "All Academic Years" : selectedYear}
-          </span>
-          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-pill bg-emerald-50 text-emerald-700 border border-emerald-200">
-            {visibleFees.length} Fee Records
-          </span>
+    <div className="flex flex-col gap-6">
+      {/* Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-pill bg-blue-50 text-blue-700 border border-blue-200">
+              Session: {selectedYear === "all" ? "All Academic Years" : selectedYear}
+            </span>
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-pill bg-emerald-50 text-emerald-700 border border-emerald-200">
+              {visibleStudents.length} Students
+            </span>
+          </div>
+          <h1 className="font-heading font-bold text-2xl text-text-heading">Fees Management</h1>
+          <p className="text-text-muted mt-0.5 text-sm">
+            Filter by class &amp; batch, collect student fees by Cash, Cheque, or Online, and view payment history.
+          </p>
         </div>
-        <h1 className="font-heading font-bold text-2xl text-text-heading">Fees &amp; Installments Management</h1>
-        <p className="text-text-muted mt-1">
-          Add or update student fee plans, set up installment schedules, and track payment receipts.
-        </p>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportFeesExcel}
+            className="px-3.5 py-2 rounded-md bg-white border border-surface-border hover:bg-surface-soft text-text-heading font-semibold text-xs shadow-2xs transition-colors flex items-center gap-1.5"
+          >
+            <span>📊</span>
+            <span>Export Excel</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportFeesPdf}
+            className="px-3.5 py-2 rounded-md bg-white border border-surface-border hover:bg-surface-soft text-text-heading font-semibold text-xs shadow-2xs transition-colors flex items-center gap-1.5"
+          >
+            <span>📄</span>
+            <span>Export PDF</span>
+          </button>
+        </div>
       </div>
 
-      <div className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-3">
-        <h2 className="font-heading font-semibold text-lg">Filter by Class/Course &amp; Batch</h2>
+      {/* Feedback Banner */}
+      {feedback.text && (
+        <div
+          className={`px-4 py-3 rounded-lg border text-sm font-medium flex items-center justify-between gap-3 ${
+            feedback.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-red-50 border-red-200 text-primary-red"
+          }`}
+        >
+          <span>
+            {feedback.type === "success" ? "✅ " : "⚠️ "}
+            {feedback.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFeedback({ type: "", text: "" })}
+            className="text-xs font-bold hover:opacity-75"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* =========================================================================
+          1. FILTER BY CLASS AND BATCH
+          ========================================================================= */}
+      <div className="bg-white rounded-lg shadow-card p-6 border border-surface-border flex flex-col gap-3">
+        <h2 className="font-heading font-semibold text-lg text-text-heading">
+          Filter by Class and Batch
+        </h2>
         <ClassBatchSelect
           students={staffStudents}
           classValue={filterClass}
@@ -773,94 +942,48 @@ export default function TeacherFees() {
           onBatchChange={setFilterBatch}
           institute={profile?.institute !== "all" ? profile?.institute : undefined}
           classLabel={profile?.institute === "computer" ? "Course" : "Class"}
+          batchLabel="Batch"
           allOptionLabel={profile?.institute === "computer" ? "All Courses" : "All Classes"}
         />
-        <p className="text-xs text-text-muted">
-          Narrows the "Student" dropdown and the fee records table below.
-        </p>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white rounded-lg shadow-card p-6 flex flex-col gap-5 border border-surface-border"
-      >
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-heading font-semibold text-lg text-text-heading">
-              {editingId ? "Edit Fee & Installment Plan" : "Add Fee & Installment Plan"}
-            </h2>
-            <p className="text-xs text-text-muted mt-0.5">
-              Select a student to auto-load admission fees, configure installment count, and record payment.
-            </p>
-          </div>
-          {editingId && (
-            <span className="text-xs bg-primary-lightred text-primary-red px-2.5 py-1 rounded-pill font-semibold">
-              Editing Record
+      {/* =========================================================================
+          2. FEES & PAY NOW CARD (Matches uploaded sketch layout)
+          ========================================================================= */}
+      <div className="bg-white rounded-lg shadow-card p-6 border border-surface-border flex flex-col gap-5">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="font-heading font-semibold text-lg text-text-heading">Fees</h2>
+          {selectedStudentObj && (
+            <span className="text-xs font-semibold px-3 py-1 rounded-pill bg-primary-lightred text-primary-red">
+              {isSelectedCommerce
+                ? "Annual Tuition Fees"
+                : activeCourseObj
+                ? `${activeCourseObj.courseName} Course Fee`
+                : activeFee?.term || "Course Fee"}
             </span>
           )}
         </div>
 
-        {/* Fee Particulars & Category Banner */}
-        {(() => {
-          const isCommerceStudent =
-            profile?.institute === "commerce" ||
-            selectedStudentObj?.institute === "commerce" ||
-            (selectedStudentObj?.class && selectedStudentObj.class.toLowerCase().includes("commerce")) ||
-            (selectedStudentObj?.batch && selectedStudentObj.batch.toLowerCase().includes("commerce")) ||
-            (!form.studentId && profile?.institute !== "computer");
-
-          return (
-            <div className="bg-surface-soft p-3.5 rounded-md border border-surface-border flex items-center justify-between flex-wrap gap-2 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-text-heading">Fee Particulars / Type:</span>
-                <span className="font-bold text-primary-red bg-primary-lightred px-3 py-1 rounded-pill">
-                  {isCommerceStudent ? "Annual Tuition Fees" : form.term || "Course Fee"}
-                </span>
-                {isCommerceStudent && (
-                  <span className="text-[11px] text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    Standard Unified Fee for Commerce
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] text-text-muted">
-                {isCommerceStudent
-                  ? "Commerce stream has only one fee type: Annual Tuition Fees."
-                  : "Course-specific fee plan."}
-              </span>
-            </div>
-          );
-        })()}
-
-        {/* Multi-Course Course Selector for Computer Students */}
-        {selectedStudentObj?.courses && selectedStudentObj.courses.length > 1 && (
-          <div className="p-3.5 bg-blue-50/80 border border-blue-200 rounded-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-base">🎓</span>
-              <div>
-                <span className="text-xs font-semibold text-text-heading block">
-                  Enrolled in {selectedStudentObj.courses.length} Courses
-                </span>
-                <span className="text-[11px] text-text-muted">
-                  Select which course to configure fees for:
-                </span>
-              </div>
-            </div>
+        {/* Multi-Course selector if Computer student has 2+ courses */}
+        {selectedStudentObj && !isSelectedCommerce && selectedStudentObj.courses?.length > 1 && (
+          <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-md flex items-center justify-between flex-wrap gap-2">
+            <span className="text-xs font-semibold text-text-heading">
+              🎓 Select Course ({selectedStudentObj.courses.length} Enrolled):
+            </span>
             <div className="flex items-center gap-2 flex-wrap">
               {selectedStudentObj.courses.map((c) => {
-                const isCurrent =
-                  form.selectedCourseSlug === c.courseSlug ||
-                  (form.term || "").toLowerCase().includes(c.courseSlug) ||
-                  (form.term || "").toLowerCase().includes(c.courseName.toLowerCase()) ||
-                  (c.courseSlug.includes("web") && (form.term || "").toLowerCase().includes("web")) ||
-                  (c.courseSlug.includes("python") && (form.term || "").toLowerCase().includes("python"));
+                const isActive = activeCourseObj?.courseSlug === c.courseSlug;
                 return (
                   <button
                     key={c.courseSlug}
                     type="button"
-                    onClick={() => handleStudentSelect(form.studentId, c.courseSlug)}
+                    onClick={() => {
+                      setSelectedCourseSlug(c.courseSlug);
+                      setShowPayNow(false);
+                    }}
                     className={`text-xs font-semibold px-3 py-1.5 rounded-pill transition-all ${
-                      isCurrent
-                        ? "bg-brand-blue text-white shadow-xs scale-105"
+                      isActive
+                        ? "bg-brand-blue text-white shadow-xs"
                         : "bg-white text-text-body border border-surface-border hover:bg-surface-soft"
                     }`}
                   >
@@ -872,706 +995,558 @@ export default function TeacherFees() {
           </div>
         )}
 
-        {/* Row 1: Student, Total Amount (Admission Fees), Installment Count, Which Installment to Pay Now */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Duplicate warning & 1-click merge for any legacy glitched records */}
+        {hasDuplicateFeesForSelection && (
+          <div className="p-3.5 rounded-md bg-amber-50 border border-amber-300 flex items-center justify-between flex-wrap gap-3 text-xs text-amber-900">
+            <span>
+              ⚠️ Found <strong>{matchingFeesForSelection.length}</strong> duplicate fee entries for{" "}
+              <strong>{selectedStudentObj?.name}</strong> from earlier edits.
+            </span>
+            <button
+              type="button"
+              onClick={handleMergeDuplicateFees}
+              disabled={saving}
+              className="px-3 py-1.5 rounded bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs cursor-pointer"
+            >
+              Merge Duplicate Entries
+            </button>
+          </div>
+        )}
+
+        {/* 4-Column Row: Student | Total | Paid | Remaining */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">Student Selection</span>
+            <span className="text-[13px] font-semibold text-text-heading">Student</span>
             <select
-              value={form.studentId}
-              onChange={(e) => handleStudentSelect(e.target.value)}
-              required
+              value={selectedStudentId}
+              onChange={(e) => handleSelectStudent(e.target.value)}
               className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary-red/30"
             >
               <option value="">Select student...</option>
               {visibleStudents.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.studentId || s.rollNumber} · {s.class})
+                  {s.name} ({s.rollNumber || s.studentId || "—"})
                 </option>
               ))}
             </select>
           </label>
 
-          <label className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[13px] font-medium text-text-heading">Total Amount (₹)</span>
-              {form.admissionFeeSource && (
-                <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                  ⚡ Auto-filled
-                </span>
+              <span className="text-[13px] font-semibold text-text-heading">Total</span>
+              {isTotalModified && (
+                <button
+                  type="button"
+                  onClick={handleSaveTotalOnly}
+                  disabled={saving}
+                  className="text-[11px] font-bold text-primary-red hover:underline cursor-pointer"
+                >
+                  Save Total
+                </button>
               )}
             </div>
             <input
               type="number"
               min="0"
-              value={form.totalAmount}
-              onChange={(e) => handleTotalAmountChange(e.target.value)}
-              required
-              placeholder="e.g. 24000"
-              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm font-bold text-text-heading focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+              disabled={!selectedStudentObj}
+              value={totalInput}
+              onChange={(e) => setTotalInput(e.target.value)}
+              placeholder="0"
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm font-bold text-text-heading bg-white focus:outline-none focus:ring-2 focus:ring-primary-red/30 disabled:bg-surface-soft disabled:text-text-muted"
             />
-            {form.admissionFeeSource ? (
-              <span className="text-[11px] text-emerald-700 font-medium truncate" title={form.admissionFeeSource}>
-                Default: {form.admissionFeeSource}
-              </span>
-            ) : (
-              <span className="text-[11px] text-text-muted">Total course fee to be collected</span>
-            )}
-          </label>
+          </div>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">Total Installments to Pay</span>
-            <select
-              value={form.installmentCount}
-              onChange={(e) => handleInstallmentCountChange(e.target.value)}
-              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm font-semibold text-primary-red bg-white focus:outline-none focus:ring-2 focus:ring-primary-red/30"
-            >
-              <option value="1">1 Installment (Single Full Payment)</option>
-              <option value="2">2 Installments</option>
-              <option value="3">3 Installments</option>
-              <option value="4">4 Installments</option>
-              <option value="5">5 Installments</option>
-              <option value="6">6 Installments</option>
-              <option value="7">7 Installments</option>
-              <option value="8">8 Installments</option>
-              <option value="9">9 Installments</option>
-              <option value="10">10 Installments</option>
-              <option value="11">11 Installments</option>
-              <option value="12">12 Installments</option>
-              {form.installmentCount > 12 && (
-                <option value={form.installmentCount}>{form.installmentCount} Installments</option>
-              )}
-            </select>
-          </label>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-semibold text-text-heading">Paid</span>
+            <div className="rounded-sm border border-surface-border bg-emerald-50/50 px-3.5 py-2.5 text-sm font-bold text-status-success">
+              {selectedStudentObj ? formatINR(numericPaid) : "₹0"}
+            </div>
+          </div>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">Which Installment to Pay Now?</span>
-            <select
-              value={form.payNowInstallment}
-              onChange={(e) => handlePayNowSelect(e.target.value)}
-              className="rounded-sm border-2 border-primary-red/40 px-3.5 py-2.5 text-sm font-bold text-text-heading bg-primary-red/5 focus:border-primary-red focus:outline-none"
-            >
-              <option value="none">None (Setup Plan Only / No Payment Now)</option>
-              {form.installments.map((inst, i) => (
-                <option key={inst.id} value={inst.id}>
-                  {inst.name || `Installment ${i + 1}`} ({formatINR(inst.amount)})
-                </option>
-              ))}
-              <option value="all">
-                All Installments ({formatINR(form.totalAmount)} - Full Payment)
-              </option>
-            </select>
-          </label>
-        </div>
-
-        {/* Row 2: Due Date, Paid Date, and Notes */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">Due Date</span>
-            <input
-              type="date"
-              value={form.dueDate}
-              onChange={(e) => handleDueDateChange(e.target.value)}
-              required
-              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">
-              Paid Date {form.payNowInstallment !== "none" ? "(Payment Receipt Date)" : "(Optional)"}
-            </span>
-            <input
-              type="date"
-              value={form.paidDate}
-              onChange={(e) => handlePaidDateChange(e.target.value)}
-              className={`rounded-sm border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30 ${
-                form.payNowInstallment !== "none"
-                  ? "border-emerald-400 bg-emerald-50/40 font-semibold text-emerald-800"
-                  : "border-surface-border text-text-body"
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-semibold text-text-heading">Remaining</span>
+            <div
+              className={`rounded-sm border px-3.5 py-2.5 text-sm font-bold ${
+                !selectedStudentObj
+                  ? "border-surface-border bg-surface-soft text-text-muted"
+                  : numericRemaining > 0
+                  ? "border-red-200 bg-red-50 text-primary-red"
+                  : "border-emerald-200 bg-emerald-50 text-status-success"
               }`}
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-text-heading">Notes / Remarks (Optional)</span>
-            <input
-              value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              placeholder="e.g. 1st installment paid via UPI / GPay, balance by cheque"
-              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
-            />
-          </label>
-        </div>
-
-        {/* Live Remaining Fees Calculation Summary */}
-        <div className="bg-surface-soft p-4 rounded-md border border-surface-border flex items-center justify-between flex-wrap gap-4">
-          <div>
-            <span className="text-xs text-text-muted font-medium block">Total Amount:</span>
-            <span className="font-bold text-base text-text-heading">
-              {formatINR(Number(form.totalAmount) || 0)}
-            </span>
-          </div>
-          <div>
-            <span className="text-xs text-text-muted font-medium block">Installment Plan:</span>
-            <span className="font-semibold text-sm text-text-heading">
-              {form.installmentCount} Part{form.installmentCount > 1 ? "s" : ""}{" "}
-              {form.totalAmount > 0 && `(~${formatINR(Math.round(form.totalAmount / form.installmentCount))} each)`}
-            </span>
-          </div>
-          <div>
-            <span className="text-xs text-text-muted font-medium block">Paying Now:</span>
-            <span className="font-bold text-sm text-brand-blue">
-              {form.payNowInstallment === "none"
-                ? "None (Plan Only)"
-                : form.payNowInstallment === "all"
-                ? `All (${formatINR(form.totalAmount)})`
-                : form.installments.find((i) => i.id === form.payNowInstallment)?.name || form.payNowInstallment}
-            </span>
-          </div>
-          <div>
-            <span className="text-xs text-text-muted font-medium block">Paid So Far:</span>
-            <span className="font-bold text-base text-status-success">
-              {formatINR(Number(form.amountPaid) || 0)}
-            </span>
-          </div>
-          <div className="bg-red-50 px-4 py-2 rounded border border-red-200 flex flex-col">
-            <span className="text-xs font-bold text-primary-red">Remaining Fees:</span>
-            <span className="font-heading font-bold text-lg text-primary-red">
-              {formatINR(Math.max(0, (Number(form.totalAmount) || 0) - (Number(form.amountPaid) || 0)))}
-            </span>
+            >
+              {selectedStudentObj ? formatINR(numericRemaining) : "₹0"}
+            </div>
           </div>
         </div>
 
-        {/* Dynamic Installments Config Rows */}
-        <div className="bg-surface-soft p-5 rounded-lg border border-surface-border flex flex-col gap-4">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div>
-              <span className="font-heading font-semibold text-sm text-text-heading block">
-                Configure {form.installments.length} Installments
-              </span>
-              <span className="text-xs text-text-muted">
-                Set custom amounts per installment as needed (equal split is not required).
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleDivideEqually}
-                className="px-3 py-1.5 text-xs font-semibold rounded bg-white border border-surface-border hover:bg-surface-soft text-text-heading flex items-center gap-1 shadow-sm transition-colors"
-                title="Distribute Total Course Fee equally across installments"
-              >
-                <span>⚡</span>
-                <span>Divide Equally</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleAddInstallment}
-                className="px-3 py-1.5 text-xs font-semibold rounded bg-white border border-surface-border hover:bg-surface-soft text-primary-red flex items-center gap-1 shadow-sm transition-colors"
-              >
-                <span>➕</span>
-                <span>Add Installment</span>
-              </button>
-            </div>
+        {/* PAY NOW Button Row (right-aligned under Remaining, per sketch) */}
+        <div className="flex items-center justify-end gap-3">
+          {selectedStudentObj && numericTotal > 0 && numericRemaining === 0 && (
+            <span className="text-xs font-bold px-3 py-1.5 rounded-pill bg-emerald-50 text-status-success border border-emerald-200">
+              ✅ Fully Paid
+            </span>
+          )}
+          <Button
+            type="button"
+            variant="primary"
+            onClick={handleOpenPayNow}
+            disabled={!selectedStudentObj || (numericTotal > 0 && numericRemaining === 0)}
+            className="px-7 py-2.5 font-bold tracking-wide uppercase shadow-sm"
+          >
+            PAY NOW
+          </Button>
+        </div>
+
+        {/* =====================================================================
+            "After clicking Pay Now" Divider & Payment Entry Section
+            ===================================================================== */}
+        {showPayNow && selectedStudentObj && (
+          <>
+            <div className="border-t-2 border-slate-200 pt-5 mt-1" />
+
+            <form onSubmit={handleConfirmPayment} className="flex flex-col gap-5 bg-surface-soft/50 p-5 rounded-lg border border-surface-border">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h3 className="font-heading font-bold text-base text-text-heading">
+                    Payment Details — {selectedStudentObj.name}
+                  </h3>
+                  <p className="text-xs text-text-muted">
+                    Remaining balance: <strong className="text-primary-red">{formatINR(numericRemaining)}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPayNow(false)}
+                  className="text-xs font-semibold text-text-muted hover:text-text-heading px-2.5 py-1 rounded hover:bg-white"
+                >
+                  ✕ Close
+                </button>
+              </div>
+
+              {/* Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[13px] font-semibold text-text-heading">Date *</span>
+                  <input
+                    type="date"
+                    required
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="rounded-sm border border-surface-border bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                  />
+                </label>
+
+                {/* Amount */}
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[13px] font-semibold text-text-heading">Amount (₹) *</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max={numericRemaining > 0 ? numericRemaining : undefined}
+                    required
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    placeholder="Enter amount"
+                    className="rounded-sm border border-surface-border bg-white px-3.5 py-2.5 text-sm font-bold text-text-heading focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                  />
+                </label>
+
+                {/* Mode: Cash | Cheque | Online */}
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[13px] font-semibold text-text-heading">Mode *</span>
+                  <select
+                    value={payMode}
+                    onChange={(e) => setPayMode(e.target.value)}
+                    className="rounded-sm border border-surface-border bg-white px-3.5 py-2.5 text-sm font-semibold text-text-heading focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                  >
+                    <option value="Cash">Cash</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="Online">Online</option>
+                  </select>
+                </label>
+              </div>
+
+              {/* Conditional Mode Fields per Sketch */}
+              {payMode === "Cash" && (
+                <div className="grid grid-cols-1 gap-4">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[13px] font-semibold text-text-heading">Remark</span>
+                    <input
+                      type="text"
+                      value={payRemark}
+                      onChange={(e) => setPayRemark(e.target.value)}
+                      placeholder="Enter cash payment remark (optional)"
+                      className="rounded-sm border border-surface-border bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {payMode === "Online" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[13px] font-semibold text-text-heading">Remark</span>
+                    <input
+                      type="text"
+                      value={payRemark}
+                      onChange={(e) => setPayRemark(e.target.value)}
+                      placeholder="e.g. GPay / PhonePe / NEFT remark"
+                      className="rounded-sm border border-surface-border bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[13px] font-semibold text-text-heading">Reference ID *</span>
+                    <input
+                      type="text"
+                      required
+                      value={payReferenceId}
+                      onChange={(e) => setPayReferenceId(e.target.value)}
+                      placeholder="Enter UPI / Transaction Reference ID"
+                      className="rounded-sm border border-surface-border bg-white px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {payMode === "Cheque" && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[13px] font-semibold text-text-heading">Cheque No *</span>
+                    <input
+                      type="text"
+                      required
+                      value={payChequeNo}
+                      onChange={(e) => setPayChequeNo(e.target.value)}
+                      placeholder="Enter Cheque Number"
+                      className="rounded-sm border border-surface-border bg-white px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[13px] font-semibold text-text-heading">Bank Name *</span>
+                    <input
+                      type="text"
+                      required
+                      value={payBankName}
+                      onChange={(e) => setPayBankName(e.target.value)}
+                      placeholder="Enter Bank Name"
+                      className="rounded-sm border border-surface-border bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[13px] font-semibold text-text-heading">Remark</span>
+                    <input
+                      type="text"
+                      value={payRemark}
+                      onChange={(e) => setPayRemark(e.target.value)}
+                      placeholder="Enter cheque remark (optional)"
+                      className="rounded-sm border border-surface-border bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <div className="flex items-center gap-3 pt-1">
+                <Button type="submit" variant="primary" disabled={saving}>
+                  {saving ? "Recording Payment..." : "Confirm Payment"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowPayNow(false)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </>
+        )}
+      </div>
+
+      {/* =========================================================================
+          3. BELOW EVERYTHING: HISTORY OF STUDENT PAYMENT
+          ========================================================================= */}
+      <div className="bg-white rounded-lg shadow-card border border-surface-border overflow-hidden">
+        <div className="px-6 py-4 bg-surface-soft border-b border-surface-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-heading font-bold text-lg text-text-heading">
+              History of Student Payment
+            </h2>
+            <p className="text-xs text-text-muted mt-0.5">
+              {selectedStudentObj && historyScope === "selected"
+                ? `Showing all payments recorded for ${selectedStudentObj.name}`
+                : `Showing all payments across filtered students (${allPaymentHistoryRows.length} entries)`}
+            </p>
           </div>
 
-          {/* Custom Installment Total Breakdown Helper Banner */}
-          {(() => {
-            const tot = Number(form.totalAmount) || 0;
-            const instSum = form.installments.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-            const diff = tot - instSum;
-
-            return (
-              <div
-                className={`p-3 rounded-md text-xs flex flex-wrap items-center justify-between gap-2 border ${
-                  diff === 0 && instSum > 0
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                    : diff > 0
-                    ? "bg-blue-50 text-blue-800 border-blue-200"
-                    : "bg-amber-50 text-amber-800 border-amber-200"
+          {selectedStudentObj && (
+            <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-surface-border">
+              <button
+                type="button"
+                onClick={() => setHistoryScope("selected")}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  historyScope === "selected"
+                    ? "bg-primary-red text-white shadow-2xs"
+                    : "text-text-muted hover:text-text-heading"
                 }`}
               >
-                <div className="flex items-center gap-2">
-                  <span className="text-sm">
-                    {diff === 0 && instSum > 0 ? "✅" : diff > 0 ? "ℹ️" : "⚠️"}
-                  </span>
-                  <span>
-                    <strong>Installments Total:</strong> ₹{instSum.toLocaleString("en-IN")}{" "}
-                    of Course Fee ₹{tot.toLocaleString("en-IN")}{" "}
-                    {diff === 0 && instSum > 0 ? (
-                      <strong className="text-emerald-700">— Perfectly Allocated!</strong>
-                    ) : diff > 0 ? (
-                      <span className="font-semibold text-blue-700">
-                        (₹{diff.toLocaleString("en-IN")} remaining unallocated)
-                      </span>
-                    ) : (
-                      <span className="font-semibold text-amber-700">
-                        (Exceeds total by ₹{Math.abs(diff).toLocaleString("en-IN")})
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <span className="text-[11px] text-text-muted">
-                  Custom amounts accepted for each installment.
-                </span>
-              </div>
-            );
-          })()}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {form.installments.map((inst, idx) => {
-              const isPaid = inst.status === "Paid" || (Number(inst.paidAmount) >= Number(inst.amount) && Number(inst.amount) > 0);
-              return (
-                <div
-                  key={idx}
-                  className={`p-4 rounded-md border flex flex-col gap-2.5 shadow-sm relative group ${
-                    isPaid ? "bg-emerald-50/40 border-emerald-300" : "bg-white border-surface-border"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-primary-red">
-                        {inst.name || `${getOrdinal(idx + 1)} Installment`}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-pill ${
-                          isPaid ? "bg-emerald-600 text-white" : "bg-surface-soft text-text-muted border border-surface-border"
-                        }`}
-                      >
-                        {isPaid ? "Paid ✓" : "Due"}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-text-muted font-medium">Part {idx + 1}</span>
-                      {form.installments.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveInstallment(idx)}
-                          className="text-xs text-red-500 hover:text-red-700 hover:bg-red-50 px-1 py-0.5 rounded transition-colors"
-                          title="Remove this installment"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-text-muted">Installment Amount (₹)</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={inst.amount}
-                      onChange={(e) => handleInstallmentFieldChange(idx, "amount", e.target.value)}
-                      required
-                      placeholder="Amount"
-                      className="rounded-sm border border-surface-border px-2.5 py-1.5 text-xs font-semibold"
-                    />
-                  </label>
-
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-text-muted">Due Date</span>
-                    <input
-                      type="date"
-                      value={inst.dueDate}
-                      onChange={(e) => handleInstallmentFieldChange(idx, "dueDate", e.target.value)}
-                      className="rounded-sm border border-surface-border px-2.5 py-1.5 text-xs"
-                    />
-                  </label>
-
-                  <label className="flex flex-col gap-1">
-                    <span className="text-[11px] text-text-muted">Paid Amount (₹)</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={inst.paidAmount}
-                      onChange={(e) => handleInstallmentFieldChange(idx, "paidAmount", e.target.value)}
-                      placeholder="0"
-                      className="rounded-sm border border-surface-border px-2.5 py-1.5 text-xs font-medium text-status-success"
-                    />
-                  </label>
-
-                  {inst.paidDate && (
-                    <span className="text-[10px] text-emerald-700 font-medium">
-                      Paid on: {inst.paidDate}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="flex gap-3">
-          <Button type="submit" variant="primary" disabled={saving}>
-            {saving ? "Saving..." : editingId ? "Update Fee Record" : "Save Fee Record"}
-          </Button>
-          {editingId && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setForm(emptyForm);
-                setEditingId(null);
-              }}
-            >
-              Cancel Edit
-            </Button>
+                {selectedStudentObj.name}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryScope("all")}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
+                  historyScope === "all"
+                    ? "bg-primary-red text-white shadow-2xs"
+                    : "text-text-muted hover:text-text-heading"
+                }`}
+              >
+                All Students
+              </button>
+            </div>
           )}
         </div>
-      </form>
 
-      {/* Fee records header bar with search & export */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="font-heading font-bold text-lg text-text-heading">
-              Student Fee Records &amp; Installments
-            </span>
-            <span className="text-xs bg-surface-soft px-2.5 py-0.5 rounded-full border border-surface-border text-text-muted font-medium">
-              {visibleFees.length} total
-            </span>
-          </div>
-          <p className="text-xs text-text-muted mt-0.5">
-            Total Billed: <span className="font-semibold text-text-heading">{formatINR(totalBilled)}</span> &bull; Collected: <span className="font-semibold text-status-success">{formatINR(totalCollected)}</span> &bull; Total Balance: <span className="font-semibold text-primary-red">{formatINR(totalRemaining)}</span>
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={handleExportFeesExcel}
-            className="px-3.5 py-1.5 rounded-md bg-white border border-surface-border hover:bg-surface-soft text-text-heading font-semibold text-xs shadow-2xs transition-colors flex items-center gap-1.5"
-            title="Download Fees Sheet in Excel / CSV"
-          >
-            <span>📊</span>
-            <span>Export Excel</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportFeesPdf}
-            className="px-3.5 py-1.5 rounded-md bg-white border border-surface-border hover:bg-surface-soft text-text-heading font-semibold text-xs shadow-2xs transition-colors flex items-center gap-1.5"
-            title="Export Fees Report as PDF"
-          >
-            <span>📄</span>
-            <span>Export PDF</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Filter Tabs for Paid vs Pending */}
-      <div className="flex border-b border-surface-border gap-2">
-        <button
-          type="button"
-          onClick={() => setStatusTab("all")}
-          className={`px-4 py-2 text-xs font-semibold rounded-t-md transition-colors border-b-2 ${
-            statusTab === "all"
-              ? "border-primary-red text-primary-red bg-primary-red/5 font-bold"
-              : "border-transparent text-text-muted hover:text-text-heading"
-          }`}
-        >
-          All Fees ({visibleFees.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setStatusTab("pending")}
-          className={`px-4 py-2 text-xs font-semibold rounded-t-md transition-colors border-b-2 ${
-            statusTab === "pending"
-              ? "border-primary-red text-primary-red bg-primary-red/5 font-bold"
-              : "border-transparent text-text-muted hover:text-text-heading"
-          }`}
-        >
-          ⏳ Pending / Due Fees ({pendingFees.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setStatusTab("paid")}
-          className={`px-4 py-2 text-xs font-semibold rounded-t-md transition-colors border-b-2 ${
-            statusTab === "paid"
-              ? "border-emerald-600 text-emerald-600 bg-emerald-50/50 font-bold"
-              : "border-transparent text-text-muted hover:text-text-heading"
-          }`}
-        >
-          ✅ Fees Paid in Full ({paidFees.length})
-        </button>
-      </div>
-
-      {/* Fee records table */}
-      <div className="bg-white rounded-lg shadow-card overflow-hidden border border-surface-border">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="bg-surface-soft text-left">
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Student</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Roll No.</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Installment Amount</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Paid So Far</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Remaining Fees</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Installments</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading">Status</th>
-                <th className="px-5 py-3.5 font-semibold text-text-heading text-right">Actions</th>
+              <tr className="bg-surface-soft/60 text-left text-xs font-semibold text-text-muted uppercase tracking-wider border-b border-surface-border">
+                <th className="px-5 py-3">Date</th>
+                <th className="px-5 py-3">Student</th>
+                <th className="px-5 py-3">Course / Fee</th>
+                <th className="px-5 py-3">Amount</th>
+                <th className="px-5 py-3">Mode</th>
+                <th className="px-5 py-3">Reference / Cheque &amp; Remark</th>
+                <th className="px-5 py-3">Recorded By</th>
+                <th className="px-5 py-3 text-right">Action</th>
               </tr>
             </thead>
-            <tbody>
-              {visibleFees.length === 0 ? (
+            <tbody className="divide-y divide-surface-border">
+              {allPaymentHistoryRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-8 text-center text-text-muted">
-                    No fee records for this class/batch yet.
+                  <td colSpan={8} className="px-5 py-10 text-center text-text-muted text-sm">
+                    {selectedStudentObj && historyScope === "selected"
+                      ? `No payment transactions recorded yet for ${selectedStudentObj.name}. Click "PAY NOW" above to record a payment.`
+                      : "No payment transactions recorded yet for this class/batch."}
                   </td>
                 </tr>
               ) : (
-                (() => {
-                  const renderRow = (f) => {
-                    const status = feeStatus(f);
-                    const insts = getFeeInstallments(f);
-                    const paidCount = insts.filter(
-                      (i) => i.status === "Paid" || (i.paidAmount >= i.amount && i.amount > 0)
-                    ).length;
-                    const isExpanded = expandedFeeId === f.id;
-                    const remaining = Math.max(0, Number(f.totalAmount || 0) - Number(f.amountPaid || 0));
-
-                    const pendingInsts = insts.filter(
-                      (i) => i.status !== "Paid" && !(i.paidAmount >= i.amount && i.amount > 0)
-                    );
-                    const completedInsts = insts.filter(
-                      (i) => i.status === "Paid" || (i.paidAmount >= i.amount && i.amount > 0)
-                    );
-
-                    return (
-                      <React.Fragment key={f.id}>
-                        <tr className="border-t border-surface-border hover:bg-surface-soft/40 transition-colors">
-                          <td className="px-5 py-3.5 font-medium text-text-heading">
-                            <div>{studentName(f.studentId)}</div>
-                            <div className="text-[11px] text-primary-red font-semibold mt-0.5">
-                              {f.term || "Annual Tuition Fees"}
-                            </div>
-                          </td>
-                          <td className="px-5 py-3.5 font-mono text-text-muted text-xs">
-                            {studentRoll(f.studentId)}
-                          </td>
-                          <td className="px-5 py-3.5 font-bold text-text-heading">
-                            {formatINR(f.totalAmount)}
-                          </td>
-                          <td className="px-5 py-3.5 font-semibold text-status-success">
-                            {formatINR(f.amountPaid)}
-                          </td>
-                          <td className="px-5 py-3.5 font-bold">
-                            <span
-                              className={`px-2.5 py-0.5 rounded text-xs ${
-                                remaining > 0 ? "bg-red-50 text-primary-red border border-red-200" : "bg-emerald-50 text-status-success border border-emerald-200"
-                              }`}
-                            >
-                              {formatINR(remaining)}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <button
-                              type="button"
-                              onClick={() => setExpandedFeeId(isExpanded ? null : f.id)}
-                              className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-pill bg-surface-soft border border-surface-border text-primary-red hover:bg-primary-lightred"
-                            >
-                              <span>{paidCount} / {insts.length} Paid</span>
-                              <span>{isExpanded ? "▲" : "▼"}</span>
-                            </button>
-                          </td>
-                          <td className="px-5 py-3.5">
-                            <span className={`text-xs font-semibold rounded-pill px-3 py-1 ${statusStyles[status]}`}>
-                              {status}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                            <button
-                              onClick={() => startEdit(f)}
-                              className="text-primary-red font-medium hover:underline mr-4"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              onClick={() => handleDelete(f.id)}
-                              className="text-text-muted font-medium hover:underline"
-                            >
-                              Delete
-                            </button>
-                          </td>
-                        </tr>
-
-                        {/* Expandable Installment Breakdown sub-row with Paid & Pending Separator */}
-                        {isExpanded && (
-                          <tr className="bg-surface-soft/60 border-t border-surface-border">
-                            <td colSpan={8} className="px-6 py-5">
-                              <div className="flex flex-col gap-4">
-                                <div className="flex items-center justify-between border-b border-surface-border pb-2">
-                                  <span className="font-semibold text-xs text-text-heading tracking-wide">
-                                    INSTALLMENT BREAKDOWN FOR {studentName(f.studentId).toUpperCase()}
-                                  </span>
-                                  <span className="text-xs text-text-muted">
-                                    Overall Due Date: {f.dueDate || "—"}
-                                  </span>
-                                </div>
-
-                                {/* Pending Installments Group */}
-                                {pendingInsts.length > 0 && (
-                                  <div className="flex flex-col gap-2">
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs font-bold text-primary-red uppercase tracking-wider">
-                                        ⏳ Pending Installments ({pendingInsts.length})
-                                      </span>
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                      {pendingInsts.map((inst, i) => (
-                                        <div
-                                          key={inst.id || i}
-                                          className="bg-white p-3.5 rounded-md border-2 border-primary-red/30 flex flex-col gap-1.5 shadow-sm"
-                                        >
-                                          <div className="flex items-center justify-between">
-                                            <span className="font-bold text-xs text-text-heading">
-                                              {inst.name || `Installment`}
-                                            </span>
-                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-pill bg-red-100 text-primary-red">
-                                              Due
-                                            </span>
-                                          </div>
-                                          <div className="flex justify-between text-xs mt-1">
-                                            <span className="text-text-muted">Amount:</span>
-                                            <span className="font-bold text-text-heading">{formatINR(inst.amount)}</span>
-                                          </div>
-                                          <div className="flex justify-between text-xs">
-                                            <span className="text-text-muted">Paid:</span>
-                                            <span className="font-medium text-status-success">{formatINR(inst.paidAmount)}</span>
-                                          </div>
-                                          <div className="flex justify-between text-xs">
-                                            <span className="text-text-muted">Due Date:</span>
-                                            <span className="font-medium text-primary-red">{inst.dueDate || "—"}</span>
-                                          </div>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleMarkInstallmentPaid(f, inst.id)}
-                                            className="mt-2 text-[11px] font-semibold bg-status-success text-white py-1 rounded-sm hover:opacity-90 transition-opacity"
-                                          >
-                                            ✓ Mark Paid
-                                          </button>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-
-                                {/* Clear Divider between Pending and Paid Installments */}
-                                {pendingInsts.length > 0 && completedInsts.length > 0 && (
-                                  <div className="h-px bg-surface-border my-1" />
-                                )}
-
-                                {/* Paid Installments Group */}
-                                {completedInsts.length > 0 && (
-                                  <div className="flex flex-col gap-2">
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs font-bold text-status-success uppercase tracking-wider">
-                                        ✅ Paid Installments ({completedInsts.length})
-                                      </span>
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                      {completedInsts.map((inst, i) => (
-                                        <div
-                                          key={inst.id || i}
-                                          className="bg-emerald-50/50 p-3.5 rounded-md border border-emerald-300 flex flex-col gap-1.5 shadow-sm"
-                                        >
-                                          <div className="flex items-center justify-between">
-                                            <span className="font-bold text-xs text-text-heading">
-                                              {inst.name || `Installment`}
-                                            </span>
-                                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-pill bg-emerald-600 text-white">
-                                              Paid ✓
-                                            </span>
-                                          </div>
-                                          <div className="flex justify-between text-xs mt-1">
-                                            <span className="text-text-muted">Amount:</span>
-                                            <span className="font-bold text-text-heading">{formatINR(inst.amount)}</span>
-                                          </div>
-                                          <div className="flex justify-between text-xs">
-                                            <span className="text-text-muted">Paid Amount:</span>
-                                            <span className="font-bold text-status-success">{formatINR(inst.paidAmount)}</span>
-                                          </div>
-                                          <div className="flex justify-between text-xs">
-                                            <span className="text-text-muted">Paid Date:</span>
-                                            <span className="text-text-muted">{inst.paidDate || "Recorded"}</span>
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  };
-
-                  if (statusTab === "pending") {
-                    return pendingFees.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="px-5 py-8 text-center text-text-muted">
-                          No pending fee records found. All students in this batch have cleared their fees!
-                        </td>
-                      </tr>
-                    ) : (
-                      pendingFees.map(renderRow)
-                    );
-                  }
-
-                  if (statusTab === "paid") {
-                    return paidFees.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="px-5 py-8 text-center text-text-muted">
-                          No fully cleared fee records found yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      paidFees.map(renderRow)
-                    );
-                  }
-
-                  // Default: "all" with distinct separator between pending and paid
-                  return (
-                    <>
-                      {/* Section 1: Pending & Due Fees */}
-                      {pendingFees.length > 0 && (
-                        <>
-                          <tr className="bg-amber-50/70 border-y border-amber-200">
-                            <td colSpan={8} className="px-5 py-2 font-bold text-xs text-amber-900 uppercase tracking-wide">
-                              ⏳ PENDING &amp; DUE FEES ({pendingFees.length} STUDENTS)
-                            </td>
-                          </tr>
-                          {pendingFees.map(renderRow)}
-                        </>
+                allPaymentHistoryRows.map((row) => (
+                  <tr key={`${row.feeRecord?.id}_${row.id}`} className="hover:bg-surface-soft/40 transition-colors">
+                    <td className="px-5 py-3.5 whitespace-nowrap font-mono text-xs text-text-heading">
+                      {row.date || "—"}
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <div className="font-semibold text-text-heading">
+                        {row.student?.name || "Unknown"}
+                      </div>
+                      <div className="text-[11px] font-mono text-text-muted">
+                        Roll: {row.student?.rollNumber || row.student?.studentId || "—"}
+                      </div>
+                    </td>
+                    <td className="px-5 py-3.5 text-xs font-medium text-text-body">
+                      {row.term}
+                    </td>
+                    <td className="px-5 py-3.5 font-bold text-status-success whitespace-nowrap">
+                      {formatINR(row.amount)}
+                    </td>
+                    <td className="px-5 py-3.5 whitespace-nowrap">
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                          modeBadgeStyles[row.mode] || "bg-slate-50 text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        {row.mode || "Cash"}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-text-body">
+                      {row.mode === "Online" && row.referenceId && (
+                        <div className="font-mono font-semibold text-blue-800">
+                          Ref ID: {row.referenceId}
+                        </div>
                       )}
-
-                      {/* Visual Separator between Pending and Completed Fees */}
-                      {pendingFees.length > 0 && paidFees.length > 0 && (
-                        <tr className="bg-slate-100/90 border-y-2 border-slate-300">
-                          <td colSpan={8} className="px-5 py-2.5 text-center text-[11px] font-bold text-emerald-800 uppercase tracking-widest">
-                            ━━━━━━━━━━ ▼ FULLY CLEARED / FEES PAID IN FULL ({paidFees.length}) BELOW ▼ ━━━━━━━━━━
-                          </td>
-                        </tr>
+                      {row.mode === "Cheque" && (
+                        <div className="font-mono font-semibold text-amber-900">
+                          Cheque #{row.chequeNo || "—"} {row.bankName ? `· ${row.bankName}` : ""}
+                        </div>
                       )}
-
-                      {/* Section 2: Paid in Full Fees */}
-                      {paidFees.length > 0 && (
-                        <>
-                          <tr className="bg-emerald-50/70 border-y border-emerald-200">
-                            <td colSpan={8} className="px-5 py-2 font-bold text-xs text-emerald-900 uppercase tracking-wide">
-                              ✅ FEES PAID IN FULL ({paidFees.length} STUDENTS)
-                            </td>
-                          </tr>
-                          {paidFees.map(renderRow)}
-                        </>
+                      <div className="text-text-muted">
+                        {row.remark ? row.remark : row.mode === "Cash" ? "—" : ""}
+                      </div>
+                    </td>
+                    <td className="px-5 py-3.5 text-xs text-text-muted whitespace-nowrap">
+                      {row.recordedBy || "Staff"}
+                    </td>
+                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                      {row.canDelete ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePaymentEntry(row.feeRecord, row.id)}
+                          className="text-xs font-semibold text-primary-red hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-text-muted">—</span>
                       )}
-                    </>
-                  );
-                })()
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* =========================================================================
+          4. STUDENT FEE BALANCES OVERVIEW (Quick Select & Status Summary)
+          ========================================================================= */}
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-heading font-bold text-lg text-text-heading">
+              Student Fee Balances ({visibleFees.length})
+            </h2>
+            <p className="text-xs text-text-muted">
+              Total Billed: <strong className="text-text-heading">{formatINR(totalBilled)}</strong> &bull; Collected:{" "}
+              <strong className="text-status-success">{formatINR(totalCollected)}</strong> &bull; Remaining:{" "}
+              <strong className="text-primary-red">{formatINR(totalRemainingAll)}</strong>
+            </p>
+          </div>
+
+          <div className="flex border-b border-surface-border gap-2">
+            <button
+              type="button"
+              onClick={() => setStatusTab("all")}
+              className={`px-3.5 py-1.5 text-xs font-semibold border-b-2 transition-colors ${
+                statusTab === "all"
+                  ? "border-primary-red text-primary-red font-bold"
+                  : "border-transparent text-text-muted hover:text-text-heading"
+              }`}
+            >
+              All ({visibleFees.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusTab("pending")}
+              className={`px-3.5 py-1.5 text-xs font-semibold border-b-2 transition-colors ${
+                statusTab === "pending"
+                  ? "border-primary-red text-primary-red font-bold"
+                  : "border-transparent text-text-muted hover:text-text-heading"
+              }`}
+            >
+              Pending ({pendingFees.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusTab("paid")}
+              className={`px-3.5 py-1.5 text-xs font-semibold border-b-2 transition-colors ${
+                statusTab === "paid"
+                  ? "border-emerald-600 text-emerald-700 font-bold"
+                  : "border-transparent text-text-muted hover:text-text-heading"
+              }`}
+            >
+              Paid ({paidFees.length})
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-lg shadow-card overflow-hidden border border-surface-border">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-surface-soft text-left text-xs font-semibold text-text-heading uppercase tracking-wider">
+                  <th className="px-5 py-3">Student</th>
+                  <th className="px-5 py-3">Roll No.</th>
+                  <th className="px-5 py-3">Total</th>
+                  <th className="px-5 py-3">Paid</th>
+                  <th className="px-5 py-3">Remaining</th>
+                  <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-border">
+                {displayedOverviewFees.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-5 py-8 text-center text-text-muted text-sm">
+                      No fee records in this category. Select a student above to configure or pay fees.
+                    </td>
+                  </tr>
+                ) : (
+                  displayedOverviewFees.map((f) => {
+                    const owner = findStudentForFee(f, students);
+                    const status = feeStatus(f);
+                    const remaining = Math.max(0, Number(f.totalAmount || 0) - Number(f.amountPaid || 0));
+                    const isDupe = duplicateFeeIds.has(f.id);
+
+                    return (
+                      <tr key={f.id} className="hover:bg-surface-soft/40 transition-colors">
+                        <td className="px-5 py-3.5">
+                          <div className="font-semibold text-text-heading flex items-center gap-2 flex-wrap">
+                            <span>{owner?.name || "Unknown"}</span>
+                            {isDupe && (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
+                                Duplicate
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-primary-red font-medium">
+                            {f.term || "Annual Tuition Fees"}
+                          </div>
+                        </td>
+                        <td className="px-5 py-3.5 font-mono text-xs text-text-muted">
+                          {owner?.rollNumber || owner?.studentId || "—"}
+                        </td>
+                        <td className="px-5 py-3.5 font-bold text-text-heading">
+                          {formatINR(f.totalAmount)}
+                        </td>
+                        <td className="px-5 py-3.5 font-semibold text-status-success">
+                          {formatINR(f.amountPaid)}
+                        </td>
+                        <td className="px-5 py-3.5 font-bold">
+                          <span
+                            className={`px-2.5 py-0.5 rounded text-xs ${
+                              remaining > 0
+                                ? "bg-red-50 text-primary-red border border-red-200"
+                                : "bg-emerald-50 text-status-success border border-emerald-200"
+                            }`}
+                          >
+                            {formatINR(remaining)}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className={`text-xs font-semibold rounded-pill px-3 py-1 ${statusStyles[status]}`}>
+                            {status}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          {owner && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelectStudent(owner.id);
+                                if (f.courseSlug) setSelectedCourseSlug(f.courseSlug);
+                                window.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                              className="text-primary-red font-semibold hover:underline mr-3 text-xs cursor-pointer"
+                            >
+                              Select
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteFeeRecord(f)}
+                            className="text-text-muted font-medium hover:text-primary-red hover:underline text-xs cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import express from "express";
 import { User, Student } from "../models/index.js";
 import { requireAuth, signAuthToken } from "../middleware/auth.js";
-import { verifyPassword } from "../utils/helpers.js";
+import { verifyPassword, encryptPassword, decryptPassword } from "../utils/helpers.js";
 
 const router = express.Router();
 
@@ -27,7 +27,7 @@ router.post("/login", async (req, res) => {
       return res.status(400).json({ error: "Please enter both your ID/email and password." });
     }
 
-    const users = await User.find().select("+passwordHash");
+    const users = await User.find().select("+passwordHash +passwordEncrypted");
     const matchIdentifier = (u, ident) =>
       (u.email || "").trim().toLowerCase() === ident ||
       (u.studentId || "").trim().toLowerCase() === ident ||
@@ -68,6 +68,11 @@ router.post("/login", async (req, res) => {
 
     if (user.status === "inactive") {
       return res.status(403).json({ error: "This account is currently inactive. Please contact Admin." });
+    }
+
+    if (!user.passwordEncrypted || decryptPassword(user.passwordEncrypted) !== cleanPass) {
+      user.passwordEncrypted = encryptPassword(cleanPass);
+      await user.save();
     }
 
     const sanitized = user.toJSON();

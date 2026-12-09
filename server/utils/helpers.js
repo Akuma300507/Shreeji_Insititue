@@ -1,5 +1,43 @@
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { ActivityLog } from "../models/index.js";
+
+function getEncryptionKey() {
+  const secret =
+    process.env.PASSWORD_ENCRYPTION_KEY ||
+    process.env.JWT_SECRET ||
+    "shreeji_institute_jwt_secret_2026_fallback";
+  return crypto.createHash("sha256").update(String(secret)).digest();
+}
+
+export function encryptPassword(plainPassword) {
+  const clean = String(plainPassword || "").trim();
+  if (!clean) return "";
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", getEncryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(clean, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
+}
+
+export function decryptPassword(cipherText) {
+  if (!cipherText || typeof cipherText !== "string" || !cipherText.startsWith("enc:v1:")) {
+    return null;
+  }
+  try {
+    const parts = cipherText.split(":");
+    if (parts.length !== 5) return null;
+    const iv = Buffer.from(parts[2], "hex");
+    const tag = Buffer.from(parts[3], "hex");
+    const data = Buffer.from(parts[4], "hex");
+    const decipher = crypto.createDecipheriv("aes-256-gcm", getEncryptionKey(), iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
+    return decrypted.toString("utf8");
+  } catch {
+    return null;
+  }
+}
 
 export function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -113,12 +151,20 @@ export function suggestNextRollNumber(classOrCourseId, students = []) {
   return `${prefix}${String(maxNum + 1).padStart(3, "0")}`;
 }
 
-export async function recordActivityLog({ staffId, staffName, institute, message }) {
+export async function recordActivityLog({ staffId, staffName, actorRole, institute, message }) {
   try {
+    const resolvedRole =
+      actorRole ||
+      (staffId === "system"
+        ? "system"
+        : staffId === "admin" || staffId === "admin-p3"
+        ? "admin"
+        : "staff");
     await ActivityLog.create({
       id: genId(),
       staffId: staffId || "system",
       staffName: staffName || "System",
+      actorRole: resolvedRole,
       institute: institute || "all",
       message,
       createdAt: Date.now(),

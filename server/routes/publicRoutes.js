@@ -12,6 +12,7 @@ import {
 import {
   genId,
   hashPassword,
+  encryptPassword,
   suggestNextRollNumber,
   recordActivityLog,
 } from "../utils/helpers.js";
@@ -66,6 +67,7 @@ router.post("/public/inquiries", async (req, res) => {
     await recordActivityLog({
       staffId: "system",
       staffName: "Website Visitor",
+      actorRole: "system",
       institute: "general",
       message: `submitted a website inquiry from "${inquiry.name}" regarding "${inquiry.subject}"`,
     });
@@ -151,6 +153,7 @@ router.post("/public/registrations", async (req, res) => {
 
     if (existingUser) {
       existingUser.passwordHash = passwordHash;
+      existingUser.passwordEncrypted = encryptPassword(cleanPassword);
       existingUser.name = data.fullName || existingUser.name;
       existingUser.institute = institute;
       existingUser.rollNumber = assignedRoll;
@@ -162,6 +165,7 @@ router.post("/public/registrations", async (req, res) => {
         id: studentUid,
         email: cleanEmail,
         passwordHash,
+        passwordEncrypted: encryptPassword(cleanPassword),
         role: "student",
         name: data.fullName || "New Student",
         institute,
@@ -328,7 +332,9 @@ router.post("/public/registrations", async (req, res) => {
     });
 
     await recordActivityLog({
+      staffId: "system",
       staffName: "Online Portal System",
+      actorRole: "system",
       institute,
       message: `New student registration completed for ${data.fullName} (App #${appNumber}). Student Portal Login and Roll No #${assignedRoll} generated automatically.`,
     });

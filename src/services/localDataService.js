@@ -1364,9 +1364,45 @@ export function announcementAppliesToStudent(announcement, student) {
 // mark attendance, add marks, save a timetable, upload/delete a file,
 // publish an announcement, add/edit/delete a fee record) gets logged here so
 // there's a record of which staff member made which change and when.
-export function logActivity({ staffId, staffName, institute, message }) {
+export function isAdminActivityEntry(entry) {
+  if (!entry) return false;
+  if (entry.actorRole === "admin") return true;
+  if (entry.actorRole === "staff" || entry.actorRole === "system") return false;
+  const users = readAll("users");
+  const staffIds = new Set();
+  const adminIds = new Set(["admin", "admin-p3"]);
+  const adminNames = new Set(["administrator"]);
+  users.forEach((u) => {
+    if (u.role === "staff") {
+      if (u.id) staffIds.add(String(u.id).trim().toLowerCase());
+      if (u.staffId) staffIds.add(String(u.staffId).trim().toLowerCase());
+    } else if (u.role === "admin") {
+      if (u.id) adminIds.add(String(u.id).trim().toLowerCase());
+      if (u.adminId) adminIds.add(String(u.adminId).trim().toLowerCase());
+      if (u.name) adminNames.add(String(u.name).trim().toLowerCase());
+    }
+  });
+  const sid = String(entry.staffId || "").trim().toLowerCase();
+  if (sid && staffIds.has(sid)) return false;
+  if (sid && adminIds.has(sid)) return true;
+  const sname = String(entry.staffName || "").trim().toLowerCase();
+  if (sname && adminNames.has(sname)) return true;
+  if (entry.institute === "all") return true;
+  return false;
+}
+
+export function logActivity({ staffId, staffName, actorRole, institute, message }) {
+  const session = getSession();
+  const resolvedRole =
+    actorRole ||
+    (staffId === "system"
+      ? "system"
+      : staffId === "admin" || staffId === "admin-p3" || session?.role === "admin"
+      ? "admin"
+      : "staff");
+
   if (isBackendActive()) {
-    apiPost("/activity-log", { staffId, staffName, institute, message })
+    apiPost("/activity-log", { staffId, staffName, actorRole: resolvedRole, institute, message })
       .then(({ entry }) => {
         const all = readAll("activityLog");
         all.push(entry);
@@ -1380,6 +1416,7 @@ export function logActivity({ staffId, staffName, institute, message }) {
     id: genId(),
     staffId,
     staffName,
+    actorRole: resolvedRole,
     institute,
     message,
     createdAt: Date.now(),
@@ -1406,24 +1443,41 @@ export async function deleteActivityLogEntry(id) {
 }
 
 export async function clearActivityLog(institute) {
+  const session = getSession();
+  const isAdmin = session?.role === "admin";
   if (isBackendActive()) {
     const q = institute ? `?institute=${encodeURIComponent(institute)}` : "";
     await apiDelete(`/activity-log${q}`);
-    if (!institute || institute === "all") {
-      writeAll("activityLog", []);
+    if (isAdmin) {
+      if (!institute || institute === "all") {
+        writeAll("activityLog", []);
+      } else {
+        const remaining = readAll("activityLog").filter(
+          (entry) => entry.institute && entry.institute !== institute
+        );
+        writeAll("activityLog", remaining);
+      }
     } else {
       const remaining = readAll("activityLog").filter(
-        (entry) => entry.institute && entry.institute !== institute
+        (entry) => isAdminActivityEntry(entry) || (entry.institute && entry.institute !== institute)
       );
       writeAll("activityLog", remaining);
     }
     return;
   }
-  if (!institute || institute === "all") {
-    writeAll("activityLog", []);
+  if (isAdmin) {
+    if (!institute || institute === "all") {
+      writeAll("activityLog", []);
+    } else {
+      const all = readAll("activityLog");
+      const remaining = all.filter((entry) => entry.institute && entry.institute !== institute);
+      writeAll("activityLog", remaining);
+    }
   } else {
     const all = readAll("activityLog");
-    const remaining = all.filter((entry) => entry.institute && entry.institute !== institute);
+    const remaining = all.filter(
+      (entry) => isAdminActivityEntry(entry) || (entry.institute && entry.institute !== institute)
+    );
     writeAll("activityLog", remaining);
   }
   return Promise.resolve();
@@ -1529,16 +1583,30 @@ export function getStudentCourses(student) {
   return [];
 }
 
-export async function addFeeRecord({ studentId, term, totalAmount, amountPaid, dueDate, notes = "", installments = [] }) {
+export async function addFeeRecord({
+  studentId,
+  term,
+  courseSlug,
+  totalAmount,
+  amountPaid,
+  dueDate,
+  notes = "",
+  installments = [],
+  paymentHistory = [],
+  academicYear,
+}) {
   if (isBackendActive()) {
     const { fee } = await apiPost("/fees", {
       studentId,
       term,
+      courseSlug,
       totalAmount,
       amountPaid,
       dueDate,
       notes,
       installments,
+      paymentHistory,
+      academicYear,
     });
     const all = readAll("fees").filter((f) => f.id !== fee.id);
     all.push(fee);
@@ -1547,41 +1615,62 @@ export async function addFeeRecord({ studentId, term, totalAmount, amountPaid, d
   }
   const all = readAll("fees");
   const students = readAll("students");
-  const st = students.find((s) => s.id === studentId || s.uid === studentId || s.studentId === studentId);
+  const st = students.find(
+    (s) => s.id === studentId || s.uid === studentId || s.studentId === studentId || s.rollNumber === studentId
+  );
+  const normalizedStudentId = st?.id || studentId;
   const isCommerce =
     st?.institute === "commerce" ||
     (st?.class && st.class.toLowerCase().includes("commerce")) ||
     (st?.batch && st.batch.toLowerCase().includes("commerce"));
 
-  const finalTerm = isCommerce ? "Annual Tuition Fees" : (term || "Course Fee");
+  const finalTerm = isCommerce ? "Annual Tuition Fees" : term || "Course Fee";
+  const idSet = new Set([studentId, st?.id, st?.uid, st?.studentId, st?.rollNumber].filter(Boolean));
 
-  // For Commerce, guarantee there is only ONE fee record per student!
-  if (isCommerce) {
-    const existingIdx = all.findIndex((f) => f.studentId === studentId || (st && (f.studentId === st.id || f.studentId === st.uid || f.studentId === st.studentId)));
-    if (existingIdx !== -1) {
-      all[existingIdx] = {
-        ...all[existingIdx],
-        term: "Annual Tuition Fees",
-        totalAmount: Number(totalAmount),
-        amountPaid: Number(amountPaid || 0),
-        dueDate: dueDate || all[existingIdx].dueDate,
-        notes: notes || all[existingIdx].notes,
-        installments: installments && installments.length > 0 ? installments : all[existingIdx].installments,
-      };
-      writeAll("fees", all);
-      return Promise.resolve(all[existingIdx]);
-    }
+  // Guarantee there is no duplicate fee record for the same student (and course for computer)!
+  const existingIdx = all.findIndex((f) => {
+    if (!idSet.has(f.studentId)) return false;
+    if (isCommerce) return true;
+    const cleanSlug = String(courseSlug || "").toLowerCase();
+    const cleanTerm = String(finalTerm || "").toLowerCase();
+    if (cleanSlug && String(f.courseSlug || "").toLowerCase() === cleanSlug) return true;
+    if (cleanTerm && String(f.term || "").toLowerCase() === cleanTerm) return true;
+    return !cleanSlug && !f.courseSlug;
+  });
+
+  if (existingIdx !== -1) {
+    all[existingIdx] = {
+      ...all[existingIdx],
+      studentId: normalizedStudentId,
+      term: finalTerm,
+      ...(courseSlug ? { courseSlug } : {}),
+      ...(academicYear ? { academicYear } : {}),
+      totalAmount: Number(totalAmount),
+      amountPaid: Number(amountPaid || 0),
+      dueDate: dueDate || all[existingIdx].dueDate,
+      notes: notes || all[existingIdx].notes,
+      installments: installments && installments.length > 0 ? installments : all[existingIdx].installments,
+      paymentHistory:
+        paymentHistory && paymentHistory.length > 0
+          ? paymentHistory
+          : all[existingIdx].paymentHistory,
+    };
+    writeAll("fees", all);
+    return Promise.resolve(all[existingIdx]);
   }
 
   const newRecord = {
     id: genId(),
-    studentId,
+    studentId: normalizedStudentId,
     term: finalTerm,
+    ...(courseSlug ? { courseSlug } : {}),
+    ...(academicYear ? { academicYear } : {}),
     totalAmount: Number(totalAmount),
     amountPaid: Number(amountPaid || 0),
     dueDate,
     notes,
     installments: installments && installments.length > 0 ? installments : undefined,
+    paymentHistory: Array.isArray(paymentHistory) ? paymentHistory : [],
     createdAt: Date.now(),
   };
   all.push(newRecord);
@@ -1590,8 +1679,13 @@ export async function addFeeRecord({ studentId, term, totalAmount, amountPaid, d
 }
 
 export async function updateFeeRecord(id, data) {
+  const safeData = { ...(data || {}) };
+  // Never allow reassigning an existing fee record to another student
+  delete safeData.studentId;
+  delete safeData.id;
+
   if (isBackendActive()) {
-    const { fee } = await apiPut(`/fees/${encodeURIComponent(id)}`, data);
+    const { fee } = await apiPut(`/fees/${encodeURIComponent(id)}`, safeData);
     writeAll(
       "fees",
       readAll("fees").map((f) => (f.id === id ? fee : f))
@@ -1608,11 +1702,12 @@ export async function updateFeeRecord(id, data) {
       (st?.batch && st.batch.toLowerCase().includes("commerce")) ||
       (f.term && f.term.toLowerCase().includes("tuition"));
 
-    const merged = { ...f, ...data };
+    const merged = { ...f, ...safeData };
     if (isCommerce) merged.term = "Annual Tuition Fees";
-    if (data.totalAmount !== undefined) merged.totalAmount = Number(merged.totalAmount);
-    if (data.amountPaid !== undefined) merged.amountPaid = Number(merged.amountPaid);
-    if (data.installments !== undefined) merged.installments = data.installments;
+    if (safeData.totalAmount !== undefined) merged.totalAmount = Number(merged.totalAmount);
+    if (safeData.amountPaid !== undefined) merged.amountPaid = Number(merged.amountPaid);
+    if (safeData.installments !== undefined) merged.installments = safeData.installments;
+    if (safeData.paymentHistory !== undefined) merged.paymentHistory = safeData.paymentHistory;
     return merged;
   });
   writeAll("fees", all);
@@ -2879,9 +2974,18 @@ export async function addAdmittedStudent(data) {
   }
   writeAll("users", users);
 
-  // 2. Create student record in `students`
+  // 2. Create or update student record in `students`
   const students = readAll("students");
-  const studentRecordId = genId();
+  const registrationsForLookup = readAll("admissions");
+  const linkedReg = data.registrationId
+    ? registrationsForLookup.find((r) => r.id === data.registrationId)
+    : null;
+  const existingStuIdx = students.findIndex(
+    (s) =>
+      (linkedReg?.admittedStudentId && s.id === linkedReg.admittedStudentId) ||
+      (studentUid && s.uid === studentUid && (s.email || "").toLowerCase() === cleanEmail)
+  );
+  const studentRecordId = existingStuIdx !== -1 ? students[existingStuIdx].id : genId();
   const batchSlug = data.programId || (isComp ? "web-development" : "12th-commerce");
   const primaryTiming = data.batchTiming || (isComp ? "Morning (8:00 AM – 10:00 AM)" : "Regular");
   const sectionName = primaryTiming.includes("Morning") ? "Morning" : primaryTiming.includes("Evening") ? "Evening" : "A";
@@ -2915,6 +3019,7 @@ export async function addAdmittedStudent(data) {
   const newStudent = {
     id: studentRecordId,
     uid: studentUid,
+    studentId: rollNumber,
     name: data.fullName,
     rollNumber: rollNumber,
     class: studentClassName,
@@ -2927,16 +3032,20 @@ export async function addAdmittedStudent(data) {
     email: cleanEmail,
     institute,
     photo: data.photo || null,
-    admittedAt: Date.now(),
+    admittedAt: existingStuIdx !== -1 ? students[existingStuIdx].admittedAt || Date.now() : Date.now(),
   };
-  students.push(newStudent);
+  if (existingStuIdx !== -1) {
+    students[existingStuIdx] = { ...students[existingStuIdx], ...newStudent };
+  } else {
+    students.push(newStudent);
+  }
   writeAll("students", students);
 
-  // 3. Create fee records in `fees`
-  // Each course has its own distinct, unmerged total amount and paid amount!
+  // 3. Create or update fee records in `fees` (deduplicated)
   const fees = readAll("fees");
   let computedTotal = 0;
   let computedPaid = 0;
+  const paymentDateStr = data.feesDate || data.admissionDate || new Date().toISOString().slice(0, 10);
 
   if (studentCourses && studentCourses.length > 0) {
     studentCourses.forEach((c, idx) => {
@@ -2945,6 +3054,20 @@ export async function addAdmittedStudent(data) {
       computedTotal += cFee;
       computedPaid += cPaid;
 
+      const initialHistory = cPaid > 0
+        ? [
+            {
+              id: genId(),
+              date: paymentDateStr,
+              amount: cPaid,
+              mode: "Cash",
+              remark: `Initial payment at admission (${c.courseName || "Course"})`,
+              recordedBy: data.staffName || "Staff",
+              recordedAt: Date.now(),
+            },
+          ]
+        : [];
+
       const cInstallments = [];
       if (cPaid > 0) {
         cInstallments.push({
@@ -2952,8 +3075,8 @@ export async function addAdmittedStudent(data) {
           name: "1st Installment (At Admission)",
           amount: cPaid,
           paidAmount: cPaid,
-          dueDate: data.admissionDate || new Date().toISOString().slice(0, 10),
-          paidDate: data.admissionDate || new Date().toISOString().slice(0, 10),
+          dueDate: paymentDateStr,
+          paidDate: paymentDateStr,
           status: cPaid >= cFee ? "Paid" : "Partially Paid",
         });
       }
@@ -2969,20 +3092,43 @@ export async function addAdmittedStudent(data) {
         });
       }
 
-      fees.push({
-        id: genId(),
-        studentId: studentRecordId,
-        academicYear,
-        term: institute === "commerce" ? "Annual Tuition Fees" : `${c.courseName} Course Fee`,
-        courseSlug: c.courseSlug,
-        courseName: c.courseName,
-        totalAmount: cFee,
-        amountPaid: cPaid,
-        dueDate: `${academicYear}-12-31`,
-        notes: `Enrolled in ${c.courseName}. Timing: ${c.timing || "Standard"}. Roll #${rollNumber}.`,
-        installments: cInstallments,
-        createdAt: Date.now() + idx,
-      });
+      const existingFeeIdx = fees.findIndex(
+        (ef) =>
+          ef.studentId === studentRecordId &&
+          (!isComp ||
+            ef.courseSlug === c.courseSlug ||
+            (ef.term || "").toLowerCase().includes((c.courseName || "").toLowerCase()))
+      );
+
+      if (existingFeeIdx !== -1) {
+        fees[existingFeeIdx] = {
+          ...fees[existingFeeIdx],
+          academicYear,
+          term: institute === "commerce" ? "Annual Tuition Fees" : `${c.courseName} Course Fee`,
+          courseSlug: c.courseSlug,
+          courseName: c.courseName,
+          ...(cFee > 0 ? { totalAmount: cFee } : {}),
+          ...(cPaid > 0 && Number(fees[existingFeeIdx].amountPaid || 0) === 0
+            ? { amountPaid: cPaid, paymentHistory: initialHistory, installments: cInstallments }
+            : {}),
+        };
+      } else {
+        fees.push({
+          id: genId(),
+          studentId: studentRecordId,
+          academicYear,
+          term: institute === "commerce" ? "Annual Tuition Fees" : `${c.courseName} Course Fee`,
+          courseSlug: c.courseSlug,
+          courseName: c.courseName,
+          totalAmount: cFee,
+          amountPaid: cPaid,
+          dueDate: `${academicYear}-12-31`,
+          notes: `Enrolled in ${c.courseName}. Timing: ${c.timing || "Standard"}. Roll #${rollNumber}.`,
+          paymentHistory: initialHistory,
+          installments: cInstallments,
+          createdAt: Date.now() + idx,
+        });
+      }
     });
   } else {
     const totalAmt = Number(data.courseTotalFees) || 0;
@@ -2990,14 +3136,28 @@ export async function addAdmittedStudent(data) {
     computedTotal = totalAmt;
     computedPaid = paidAmt;
 
+    const initialHistory = paidAmt > 0
+      ? [
+          {
+            id: genId(),
+            date: paymentDateStr,
+            amount: paidAmt,
+            mode: "Cash",
+            remark: "Initial payment at admission",
+            recordedBy: data.staffName || "Staff",
+            recordedAt: Date.now(),
+          },
+        ]
+      : [];
+
     const feeInstallments = [
       {
         id: "inst-1",
         name: "1st Installment (At Admission)",
         amount: paidAmt,
         paidAmount: paidAmt,
-        dueDate: data.admissionDate || new Date().toISOString().slice(0, 10),
-        paidDate: data.admissionDate || new Date().toISOString().slice(0, 10),
+        dueDate: paymentDateStr,
+        paidDate: paymentDateStr,
         status: paidAmt >= totalAmt && totalAmt > 0 ? "Paid" : "Partially Paid",
       },
     ];
@@ -3013,18 +3173,32 @@ export async function addAdmittedStudent(data) {
       });
     }
 
-    fees.push({
-      id: genId(),
-      studentId: studentRecordId,
-      academicYear,
-      term: institute === "commerce" ? "Annual Tuition Fees" : `${studentClassName} Fee ${academicYear}`,
-      totalAmount: totalAmt,
-      amountPaid: paidAmt,
-      dueDate: `${academicYear}-12-31`,
-      notes: `Admitted on ${data.admissionDate || new Date().toISOString().slice(0, 10)}. Batch: ${primaryTiming}. Initial payment: Rs. ${paidAmt}. Roll #${rollNumber}.`,
-      installments: feeInstallments,
-      createdAt: Date.now(),
-    });
+    const existingFeeIdx = fees.findIndex((ef) => ef.studentId === studentRecordId);
+    if (existingFeeIdx !== -1) {
+      fees[existingFeeIdx] = {
+        ...fees[existingFeeIdx],
+        academicYear,
+        term: institute === "commerce" ? "Annual Tuition Fees" : `${studentClassName} Fee ${academicYear}`,
+        ...(totalAmt > 0 ? { totalAmount: totalAmt } : {}),
+        ...(paidAmt > 0 && Number(fees[existingFeeIdx].amountPaid || 0) === 0
+          ? { amountPaid: paidAmt, paymentHistory: initialHistory, installments: feeInstallments }
+          : {}),
+      };
+    } else {
+      fees.push({
+        id: genId(),
+        studentId: studentRecordId,
+        academicYear,
+        term: institute === "commerce" ? "Annual Tuition Fees" : `${studentClassName} Fee ${academicYear}`,
+        totalAmount: totalAmt,
+        amountPaid: paidAmt,
+        dueDate: `${academicYear}-12-31`,
+        notes: `Admitted on ${paymentDateStr}. Batch: ${primaryTiming}. Initial payment: Rs. ${paidAmt}. Roll #${rollNumber}.`,
+        paymentHistory: initialHistory,
+        installments: feeInstallments,
+        createdAt: Date.now(),
+      });
+    }
   }
   writeAll("fees", fees);
 
@@ -3040,9 +3214,10 @@ export async function addAdmittedStudent(data) {
     }
   }
 
-  // 5. Save admission record in `admittedStudents`
+  // 5. Save or update admission record in `admittedStudents`
+  const existingAdmIdx = allAdmitted.findIndex((a) => a.studentRecordId === studentRecordId);
   const admissionRecord = {
-    id: genId(),
+    id: existingAdmIdx !== -1 ? allAdmitted[existingAdmIdx].id : genId(),
     studentId: rollNumber,
     rollNumber: rollNumber,
     academicYear,
@@ -3085,10 +3260,14 @@ export async function addAdmittedStudent(data) {
     studentUid,
     registrationId: data.registrationId || null,
     admittedByStaff: data.staffName || "Staff",
-    createdAt: Date.now(),
+    createdAt: existingAdmIdx !== -1 ? allAdmitted[existingAdmIdx].createdAt || Date.now() : Date.now(),
   };
 
-  allAdmitted.push(admissionRecord);
+  if (existingAdmIdx !== -1) {
+    allAdmitted[existingAdmIdx] = admissionRecord;
+  } else {
+    allAdmitted.push(admissionRecord);
+  }
   writeAll("admittedStudents", allAdmitted);
 
   // 6. Log Activity

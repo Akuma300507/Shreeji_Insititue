@@ -316,6 +316,52 @@ export default function StudentFees() {
                   </div>
                 </div>
 
+                {Array.isArray(f.paymentHistory) && f.paymentHistory.length > 0 && (
+                  <div className="mt-2 flex flex-col gap-2">
+                    <span className="font-heading font-semibold text-sm text-text-heading">
+                      Payment History ({f.paymentHistory.length})
+                    </span>
+                    <div className="overflow-x-auto border border-surface-border rounded-md">
+                      <table className="w-full text-xs">
+                        <thead className="bg-surface-soft border-b border-surface-border text-left text-text-muted">
+                          <tr>
+                            <th className="px-3 py-2 font-semibold">Date</th>
+                            <th className="px-3 py-2 font-semibold">Amount</th>
+                            <th className="px-3 py-2 font-semibold">Mode</th>
+                            <th className="px-3 py-2 font-semibold">Details / Remark</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-surface-border">
+                          {[...f.paymentHistory].reverse().map((p, idx) => (
+                            <tr key={p.id || idx}>
+                              <td className="px-3 py-2 font-mono text-text-heading whitespace-nowrap">
+                                {p.date || "—"}
+                              </td>
+                              <td className="px-3 py-2 font-bold text-status-success whitespace-nowrap">
+                                {formatINR(p.amount)}
+                              </td>
+                              <td className="px-3 py-2 font-semibold text-text-heading whitespace-nowrap">
+                                {p.mode || "Cash"}
+                              </td>
+                              <td className="px-3 py-2 text-text-muted">
+                                {p.mode === "Online" && p.referenceId && (
+                                  <span className="font-mono text-blue-700 mr-2">Ref: {p.referenceId}</span>
+                                )}
+                                {p.mode === "Cheque" && p.chequeNo && (
+                                  <span className="font-mono text-amber-800 mr-2">
+                                    Cheque #{p.chequeNo} ({p.bankName || "—"})
+                                  </span>
+                                )}
+                                {p.remark || (p.mode === "Cash" ? "—" : "")}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
                 {f.notes && <p className="text-xs text-text-muted mt-1 italic">{f.notes}</p>}
               </div>
             );

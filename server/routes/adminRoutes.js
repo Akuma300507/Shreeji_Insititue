@@ -4,6 +4,8 @@ import { requireAuth, requireRole, signAuthToken } from "../middleware/auth.js";
 import {
   genId,
   hashPassword,
+  encryptPassword,
+  decryptPassword,
   generateSecurePassword,
   recordActivityLog,
   getClassLabel,
@@ -80,6 +82,7 @@ router.post("/staff", adminOnly, async (req, res) => {
       name: String(data.name || "").trim(),
       email: cleanEmail,
       passwordHash,
+      passwordEncrypted: encryptPassword(plainPassword),
       role: "staff",
       institute: data.institute || "commerce",
       phone: String(data.phone || "").trim(),
@@ -92,11 +95,13 @@ router.post("/staff", adminOnly, async (req, res) => {
     await recordActivityLog({
       staffId: req.auth.adminId || "admin",
       staffName: req.auth.name || "Administrator",
+      actorRole: "admin",
       institute: newStaffDoc.institute,
       message: `Added new staff member "${newStaffDoc.name}" (${newStaffDoc.staffId}) with email ${newStaffDoc.email}`,
     });
 
     const staffJson = newStaffDoc.toJSON();
+    staffJson.password = plainPassword;
     staffJson.generatedPassword = plainPassword;
     res.status(201).json({ staff: staffJson });
   } catch (err) {
@@ -108,7 +113,7 @@ router.put("/staff/:staffId", adminOnly, async (req, res) => {
   try {
     const targetKey = req.params.staffId;
     const updates = { ...(req.body || {}) };
-    const users = await User.find().select("+passwordHash");
+    const users = await User.find().select("+passwordHash +passwordEncrypted");
 
     const idx = users.findIndex(
       (u) => u.role === "staff" && (u.staffId === targetKey || u.id === targetKey)
@@ -159,9 +164,11 @@ router.put("/staff/:staffId", adminOnly, async (req, res) => {
 
     if (updates.password && String(updates.password).trim()) {
       targetUser.passwordHash = await hashPassword(updates.password);
+      targetUser.passwordEncrypted = encryptPassword(updates.password);
     }
     delete updates.password;
     delete updates.passwordHash;
+    delete updates.passwordEncrypted;
     delete updates._originalKey;
 
     const touchedCredentials = Boolean(updates.staffId || updates.email || req.body?.password);
@@ -174,11 +181,15 @@ router.put("/staff/:staffId", adminOnly, async (req, res) => {
     await recordActivityLog({
       staffId: req.auth.adminId || "admin",
       staffName: req.auth.name || "Administrator",
+      actorRole: "admin",
       institute: targetUser.institute,
       message: `Updated profile & credentials for staff member "${targetUser.name}" (${targetUser.staffId || targetUser.id})`,
     });
 
-    res.json({ staff: targetUser.toJSON() });
+    const staffOut = targetUser.toJSON();
+    const decryptedPass = decryptPassword(targetUser.passwordEncrypted);
+    if (decryptedPass) staffOut.password = decryptedPass;
+    res.json({ staff: staffOut });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -199,6 +210,7 @@ router.delete("/staff/:staffId", adminOnly, async (req, res) => {
     await recordActivityLog({
       staffId: req.auth.adminId || "admin",
       staffName: req.auth.name || "Administrator",
+      actorRole: "admin",
       institute: toDelete.institute,
       message: `Deleted staff account "${toDelete.name}" (${toDelete.staffId || toDelete.id})`,
     });
@@ -236,7 +248,7 @@ router.post("/credentials/update", adminOnly, async (req, res) => {
     }
 
     const [users, students] = await Promise.all([
-      User.find().select("+passwordHash"),
+      User.find().select("+passwordHash +passwordEncrypted"),
       Student.find(),
     ]);
 
@@ -315,10 +327,16 @@ router.post("/credentials/update", adminOnly, async (req, res) => {
 
     if (hasNewPassword) {
       updatePayload.passwordHash = await hashPassword(cleanPassword);
+      updatePayload.passwordEncrypted = encryptPassword(cleanPassword);
     } else if (targetUser?.passwordHash) {
       updatePayload.passwordHash = targetUser.passwordHash;
+      if (targetUser.passwordEncrypted) {
+        updatePayload.passwordEncrypted = targetUser.passwordEncrypted;
+      }
     } else {
-      updatePayload.passwordHash = await hashPassword(generateSecurePassword());
+      const genPass = generateSecurePassword();
+      updatePayload.passwordHash = await hashPassword(genPass);
+      updatePayload.passwordEncrypted = encryptPassword(genPass);
     }
 
     if (cleanRole === "admin") {
@@ -387,11 +405,18 @@ router.post("/credentials/update", adminOnly, async (req, res) => {
     await recordActivityLog({
       staffId: req.auth.adminId || "admin",
       staffName: req.auth.name || "Administrator",
+      actorRole: "admin",
       institute: savedUser.institute || "all",
       message: `updated login ID & credentials for ${roleLabel} "${savedUser.name}" (${cleanLoginId || savedUser.email})`,
     });
 
     const userJson = savedUser.toJSON();
+    const resolvedPlainPass = hasNewPassword
+      ? cleanPassword
+      : decryptPassword(updatePayload.passwordEncrypted);
+    if (resolvedPlainPass) {
+      userJson.password = resolvedPlainPass;
+    }
     // Re-issue token if the currently signed-in admin edited their own profile
     const refreshedToken = savedUser.id === req.auth.id ? signAuthToken(userJson) : undefined;
 

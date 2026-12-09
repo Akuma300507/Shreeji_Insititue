@@ -20,12 +20,40 @@ import { requireAuth, requireRole } from "../middleware/auth.js";
 import {
   genId,
   hashPassword,
+  encryptPassword,
+  decryptPassword,
   generateSecurePassword,
   gradeFor,
   suggestNextRollNumber,
   recordActivityLog,
   getClassLabel,
 } from "../utils/helpers.js";
+
+function isAdminActivityEntry(entry, users = []) {
+  if (!entry) return false;
+  if (entry.actorRole === "admin") return true;
+  if (entry.actorRole === "staff" || entry.actorRole === "system") return false;
+  const staffIds = new Set();
+  const adminIds = new Set(["admin", "admin-p3"]);
+  const adminNames = new Set(["administrator"]);
+  users.forEach((u) => {
+    if (u.role === "staff") {
+      if (u.id) staffIds.add(String(u.id).trim().toLowerCase());
+      if (u.staffId) staffIds.add(String(u.staffId).trim().toLowerCase());
+    } else if (u.role === "admin") {
+      if (u.id) adminIds.add(String(u.id).trim().toLowerCase());
+      if (u.adminId) adminIds.add(String(u.adminId).trim().toLowerCase());
+      if (u.name) adminNames.add(String(u.name).trim().toLowerCase());
+    }
+  });
+  const sid = String(entry.staffId || "").trim().toLowerCase();
+  if (sid && staffIds.has(sid)) return false;
+  if (sid && adminIds.has(sid)) return true;
+  const sname = String(entry.staffName || "").trim().toLowerCase();
+  if (sname && adminNames.has(sname)) return true;
+  if (entry.institute === "all") return true;
+  return false;
+}
 
 const router = express.Router();
 const staffOrAdmin = [requireAuth, requireRole("staff", "admin")];
@@ -39,6 +67,7 @@ router.get("/sync", requireAuth, async (req, res) => {
     const yearDoc = await AcademicYearConfig.findOne({ key: "config" });
 
     if (authUser.role === "admin" || authUser.role === "staff") {
+      const isAdminCaller = authUser.role === "admin";
       const [
         users,
         students,
@@ -54,7 +83,7 @@ router.get("/sync", requireAuth, async (req, res) => {
         contactInquiries,
         activityLog,
       ] = await Promise.all([
-        User.find(),
+        isAdminCaller ? User.find().select("+passwordEncrypted") : User.find(),
         Student.find(),
         Admission.find().sort({ createdAt: -1 }),
         AdmittedStudent.find().sort({ createdAt: -1 }),
@@ -69,8 +98,24 @@ router.get("/sync", requireAuth, async (req, res) => {
         ActivityLog.find().sort({ createdAt: -1 }),
       ]);
 
+      const serializedUsers = users.map((u) => {
+        const json = u.toJSON();
+        if (isAdminCaller && u.passwordEncrypted) {
+          const dec = decryptPassword(u.passwordEncrypted);
+          if (dec !== null) {
+            json.password = dec;
+          }
+        }
+        return json;
+      });
+
+      const rawLog = activityLog.map((d) => d.toJSON());
+      const scopedActivityLog = isAdminCaller
+        ? rawLog
+        : rawLog.filter((entry) => !isAdminActivityEntry(entry, users));
+
       return res.json({
-        users: users.map((u) => u.toJSON()),
+        users: serializedUsers,
         students: students.map((d) => d.toJSON()),
         admissions: admissions.map((d) => d.toJSON()),
         admittedStudents: admittedStudents.map((d) => d.toJSON()),
@@ -82,7 +127,7 @@ router.get("/sync", requireAuth, async (req, res) => {
         announcements: announcements.map((d) => d.toJSON()),
         files: files.map((d) => d.toJSON()),
         contactInquiries: contactInquiries.map((d) => d.toJSON()),
-        activityLog: activityLog.map((d) => d.toJSON()),
+        activityLog: scopedActivityLog,
         academicYears: yearDoc ? yearDoc.toJSON() : null,
       });
     }
@@ -172,7 +217,7 @@ router.post("/users/upsert", staffOrAdmin, async (req, res) => {
     const cleanEmail = email ? String(email).trim().toLowerCase() : "";
 
     if (id) {
-      const existing = await User.findOne({ id }).select("+passwordHash");
+      const existing = await User.findOne({ id }).select("+passwordHash +passwordEncrypted");
       if (existing) {
         // Prevent staff from escalating or modifying admin/staff users
         if (req.auth.role === "staff" && existing.role !== "student") {
@@ -185,6 +230,7 @@ router.post("/users/upsert", staffOrAdmin, async (req, res) => {
         if (rollNumber !== undefined) existing.rollNumber = rollNumber;
         if (password && String(password).trim()) {
           existing.passwordHash = await hashPassword(password);
+          existing.passwordEncrypted = encryptPassword(password);
         }
         existing.updatedAt = new Date().toISOString();
         await existing.save();
@@ -199,6 +245,7 @@ router.post("/users/upsert", staffOrAdmin, async (req, res) => {
       id: newId,
       email: cleanEmail,
       passwordHash,
+      passwordEncrypted: encryptPassword(initialPassword),
       role: req.auth.role === "staff" ? "student" : role,
       name,
       institute,
@@ -316,6 +363,7 @@ router.post("/admissions/:id/finalize", staffOrAdmin, async (req, res) => {
     let studentUid;
     if (userDoc) {
       userDoc.passwordHash = passwordHash;
+      userDoc.passwordEncrypted = encryptPassword(cleanPassword);
       userDoc.role = "student";
       userDoc.name = reg.fullName;
       userDoc.institute = institute;
@@ -328,6 +376,7 @@ router.post("/admissions/:id/finalize", staffOrAdmin, async (req, res) => {
         id: studentUid,
         email: cleanEmail,
         passwordHash,
+        passwordEncrypted: encryptPassword(cleanPassword),
         role: "student",
         name: reg.fullName,
         institute,
@@ -419,8 +468,12 @@ router.post("/admissions/:id/finalize", staffOrAdmin, async (req, res) => {
     await reg.save();
 
     await recordActivityLog({
-      staffId: staffId || req.auth.staffId || req.auth.adminId,
+      staffId:
+        req.auth.role === "admin"
+          ? req.auth.adminId || req.auth.id || "admin"
+          : staffId || req.auth.staffId || req.auth.id,
       staffName: staffName || req.auth.name,
+      actorRole: req.auth.role || "staff",
       institute,
       message: `finalized offline admission for ${reg.fullName} (App #${reg.applicationNumber}) & generated student portal login (Roll #${assignedRoll})`,
     });
@@ -478,6 +531,7 @@ router.post("/admissions/walk-in", staffOrAdmin, async (req, res) => {
       if (userDoc) {
         userDoc.name = data.fullName;
         userDoc.passwordHash = passwordHash;
+        userDoc.passwordEncrypted = encryptPassword(cleanPassword);
         userDoc.role = "student";
         userDoc.institute = institute;
         userDoc.rollNumber = assignedRoll;
@@ -489,6 +543,7 @@ router.post("/admissions/walk-in", staffOrAdmin, async (req, res) => {
           id: studentUid,
           email: cleanEmail,
           passwordHash,
+          passwordEncrypted: encryptPassword(cleanPassword),
           role: "student",
           name: data.fullName,
           institute,
@@ -589,8 +644,12 @@ router.post("/admissions/walk-in", staffOrAdmin, async (req, res) => {
     });
 
     await recordActivityLog({
-      staffId: data.staffId || req.auth.staffId,
+      staffId:
+        req.auth.role === "admin"
+          ? req.auth.adminId || req.auth.id || "admin"
+          : data.staffId || req.auth.staffId || req.auth.id,
       staffName: data.staffName || req.auth.name,
+      actorRole: req.auth.role || "staff",
       institute,
       message: isEnrolling
         ? `added walk-in student "${data.fullName}" (Roll #${assignedRoll}) with portal login & admission #${applicationNumber}`
@@ -656,6 +715,7 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
     if (userDoc) {
       userDoc.name = data.fullName;
       userDoc.passwordHash = passwordHash;
+      userDoc.passwordEncrypted = encryptPassword(cleanPassword);
       userDoc.role = "student";
       userDoc.institute = institute;
       userDoc.rollNumber = rollNumber;
@@ -667,6 +727,7 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
         id: studentUid,
         email: cleanEmail,
         passwordHash,
+        passwordEncrypted: encryptPassword(cleanPassword),
         role: "student",
         name: data.fullName,
         institute,
@@ -675,7 +736,20 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
       });
     }
 
-    const studentRecordId = genId();
+    let linkedReg = null;
+    if (data.registrationId) {
+      linkedReg = await Admission.findOne({ id: data.registrationId });
+    }
+
+    const existingStudentDoc =
+      (linkedReg?.admittedStudentId
+        ? await Student.findOne({ id: linkedReg.admittedStudentId })
+        : null) ||
+      (studentUid
+        ? await Student.findOne({ uid: studentUid, email: cleanEmail })
+        : null);
+
+    const studentRecordId = existingStudentDoc ? existingStudentDoc.id : genId();
     const batchSlug = data.programId || (isComp ? "web-development" : "12th-commerce");
     const primaryTiming = data.batchTiming || (isComp ? "Morning (8:00 AM – 10:00 AM)" : "Regular");
     const sectionName = primaryTiming.includes("Morning")
@@ -707,26 +781,30 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
           ]
         : undefined;
 
-    await Student.create({
-      id: studentRecordId,
-      uid: studentUid,
-      studentId: rollNumber,
-      name: data.fullName || "New Student",
-      rollNumber,
-      class: data.programName || (isComp ? "Web Development" : "12th Commerce"),
-      batch: batchSlug,
-      section: sectionName,
-      academicYear,
-      courses: studentCourses,
-      parentName: data.fatherOrHusbandName || data.parentName || "—",
-      mobile: data.contactNo || data.mobile || "—",
-      email: cleanEmail,
-      institute,
-      photo: data.photo || null,
-      admittedAt: Date.now(),
-    });
+    await Student.findOneAndUpdate(
+      { id: studentRecordId },
+      {
+        id: studentRecordId,
+        uid: studentUid,
+        studentId: rollNumber,
+        name: data.fullName || "New Student",
+        rollNumber,
+        class: data.programName || (isComp ? "Web Development" : "12th Commerce"),
+        batch: batchSlug,
+        section: sectionName,
+        academicYear,
+        courses: studentCourses,
+        parentName: data.fatherOrHusbandName || data.parentName || "—",
+        mobile: data.contactNo || data.mobile || "—",
+        email: cleanEmail,
+        institute,
+        photo: data.photo || null,
+        admittedAt: existingStudentDoc?.admittedAt || Date.now(),
+      },
+      { upsert: true, new: true }
+    );
 
-    // Fee records
+    // Fee records (deduplicated per student / course)
     const coursesToBill =
       isComp && Array.isArray(studentCourses) && studentCourses.length > 0
         ? studentCourses
@@ -739,49 +817,90 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
             },
           ];
 
+    const existingStudentFees = await Fee.find({ studentId: studentRecordId });
+
     for (const c of coursesToBill) {
       const feeTotal = Number(c.fee) || 0;
       const feePaid = Number(c.paidFee) || 0;
       const halfFee = Math.round(feeTotal / 2);
       const inst1Paid = Math.min(halfFee, feePaid);
       const inst2Paid = Math.max(0, feePaid - halfFee);
-      await Fee.create({
-        id: genId(),
-        studentId: studentRecordId,
-        academicYear,
-        courseSlug: c.courseSlug,
-        term: isComp ? `Course Fee (${c.courseName})` : `Annual Tuition Fees (${c.courseName})`,
-        totalAmount: feeTotal,
-        amountPaid: feePaid,
-        dueDate: data.feesDate || `${academicYear}-12-31`,
-        notes: `Official Admission Form #${data.formNo || rollNumber}.`,
-        installments: [
-          {
-            id: "inst-1",
-            name: "1st Installment",
-            amount: halfFee,
-            paidAmount: inst1Paid,
-            dueDate: `${academicYear}-11-30`,
-            paidDate: inst1Paid > 0 ? data.feesDate || new Date().toISOString().slice(0, 10) : "",
-            status: inst1Paid >= halfFee && halfFee > 0 ? "Paid" : inst1Paid > 0 ? "Partially Paid" : "Due",
-          },
-          {
-            id: "inst-2",
-            name: "2nd Installment",
-            amount: Math.max(0, feeTotal - halfFee),
-            paidAmount: inst2Paid,
-            dueDate: `${Number(academicYear) + 1}-01-31`,
-            paidDate: inst2Paid > 0 ? data.feesDate || new Date().toISOString().slice(0, 10) : "",
-            status:
-              inst2Paid >= Math.max(0, feeTotal - halfFee) && feeTotal - halfFee > 0
-                ? "Paid"
-                : inst2Paid > 0
-                ? "Partially Paid"
-                : "Due",
-          },
-        ],
-        createdAt: Date.now(),
-      });
+      const paymentDateStr = data.feesDate || data.admissionDate || new Date().toISOString().slice(0, 10);
+      const initialHistory =
+        feePaid > 0
+          ? [
+              {
+                id: genId(),
+                date: paymentDateStr,
+                amount: feePaid,
+                mode: "Cash",
+                remark: `Initial payment at admission (${c.courseName || "Course"})`,
+                recordedBy: req.auth.name || "Staff",
+                recordedAt: Date.now(),
+              },
+            ]
+          : [];
+
+      const matchingExistingFee = isComp
+        ? existingStudentFees.find(
+            (ef) =>
+              ef.courseSlug === c.courseSlug ||
+              (ef.term || "").toLowerCase().includes(String(c.courseName || "").toLowerCase())
+          ) || (existingStudentFees.length === 1 && coursesToBill.length === 1 ? existingStudentFees[0] : null)
+        : existingStudentFees[0] || null;
+
+      if (matchingExistingFee) {
+        if (feeTotal > 0) matchingExistingFee.totalAmount = feeTotal;
+        if (feePaid > 0 && Number(matchingExistingFee.amountPaid || 0) === 0) {
+          matchingExistingFee.amountPaid = feePaid;
+          matchingExistingFee.paymentHistory = initialHistory;
+        }
+        matchingExistingFee.academicYear = academicYear;
+        matchingExistingFee.courseSlug = c.courseSlug || matchingExistingFee.courseSlug;
+        matchingExistingFee.term = isComp
+          ? `Course Fee (${c.courseName})`
+          : "Annual Tuition Fees";
+        await matchingExistingFee.save();
+      } else {
+        await Fee.create({
+          id: genId(),
+          studentId: studentRecordId,
+          academicYear,
+          courseSlug: c.courseSlug,
+          term: isComp ? `Course Fee (${c.courseName})` : "Annual Tuition Fees",
+          totalAmount: feeTotal,
+          amountPaid: feePaid,
+          dueDate: data.feesDate || `${academicYear}-12-31`,
+          notes: `Official Admission Form #${data.formNo || rollNumber}.`,
+          paymentHistory: initialHistory,
+          installments: [
+            {
+              id: "inst-1",
+              name: "1st Installment",
+              amount: halfFee,
+              paidAmount: inst1Paid,
+              dueDate: `${academicYear}-11-30`,
+              paidDate: inst1Paid > 0 ? paymentDateStr : "",
+              status: inst1Paid >= halfFee && halfFee > 0 ? "Paid" : inst1Paid > 0 ? "Partially Paid" : "Due",
+            },
+            {
+              id: "inst-2",
+              name: "2nd Installment",
+              amount: Math.max(0, feeTotal - halfFee),
+              paidAmount: inst2Paid,
+              dueDate: `${Number(academicYear) + 1}-01-31`,
+              paidDate: inst2Paid > 0 ? paymentDateStr : "",
+              status:
+                inst2Paid >= Math.max(0, feeTotal - halfFee) && feeTotal - halfFee > 0
+                  ? "Paid"
+                  : inst2Paid > 0
+                  ? "Partially Paid"
+                  : "Due",
+            },
+          ],
+          createdAt: Date.now(),
+        });
+      }
     }
 
     if (data.registrationId) {
@@ -794,8 +913,9 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
     const totalFeesAll = coursesToBill.reduce((s, c) => s + (Number(c.fee) || 0), 0);
     const totalPaidAll = coursesToBill.reduce((s, c) => s + (Number(c.paidFee) || 0), 0);
 
-    const record = await AdmittedStudent.create({
-      id: genId(),
+    const existingAdmitted = await AdmittedStudent.findOne({ studentRecordId });
+    const admittedPayload = {
+      id: existingAdmitted ? existingAdmitted.id : genId(),
       studentRecordId,
       studentId: rollNumber,
       rollNumber,
@@ -832,12 +952,21 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
       staffSign: data.staffSign || "",
       photo: data.photo || null,
       generatedCredentials: { email: cleanEmail, rollNumber },
-      createdAt: Date.now(),
-    });
+      createdAt: existingAdmitted?.createdAt || Date.now(),
+    };
+    const record = await AdmittedStudent.findOneAndUpdate(
+      { id: admittedPayload.id },
+      admittedPayload,
+      { upsert: true, new: true }
+    );
 
     await recordActivityLog({
-      staffId: req.auth.staffId || req.auth.adminId,
+      staffId:
+        req.auth.role === "admin"
+          ? req.auth.adminId || req.auth.id || "admin"
+          : req.auth.staffId || req.auth.id,
       staffName: req.auth.name,
+      actorRole: req.auth.role || "staff",
       institute,
       message: `added official admission for ${data.fullName} (Roll #${rollNumber})`,
     });
@@ -1004,45 +1133,80 @@ router.delete("/results", staffOrAdmin, async (_req, res) => {
 // ------------------------------------------------------------------------------
 router.post("/fees", staffOrAdmin, async (req, res) => {
   try {
-    const { studentId, term, totalAmount, amountPaid, dueDate, notes = "", installments = [] } =
-      req.body || {};
+    const {
+      studentId,
+      term,
+      courseSlug,
+      totalAmount,
+      amountPaid,
+      dueDate,
+      notes = "",
+      installments = [],
+      paymentHistory = [],
+      academicYear,
+    } = req.body || {};
+
     const st = await Student.findOne({
-      $or: [{ id: studentId }, { uid: studentId }, { studentId }],
+      $or: [{ id: studentId }, { uid: studentId }, { studentId }, { rollNumber: studentId }],
     });
 
+    const normalizedStudentId = st?.id || studentId;
     const isCommerce =
       st?.institute === "commerce" ||
       (st?.class && st.class.toLowerCase().includes("commerce")) ||
       (st?.batch && st.batch.toLowerCase().includes("commerce"));
 
     const finalTerm = isCommerce ? "Annual Tuition Fees" : term || "Course Fee";
+    const idCandidates = Array.from(
+      new Set([studentId, st?.id, st?.uid, st?.studentId, st?.rollNumber].filter(Boolean))
+    );
 
+    const existingList = await Fee.find({ studentId: { $in: idCandidates } });
+    let existing = null;
     if (isCommerce) {
-      const idCandidates = [studentId, st?.id, st?.uid, st?.studentId].filter(Boolean);
-      const existing = await Fee.findOne({ studentId: { $in: idCandidates } });
-      if (existing) {
-        existing.term = "Annual Tuition Fees";
-        existing.totalAmount = Number(totalAmount);
-        existing.amountPaid = Number(amountPaid || 0);
-        if (dueDate) existing.dueDate = dueDate;
-        if (notes) existing.notes = notes;
-        if (Array.isArray(installments) && installments.length > 0) {
-          existing.installments = installments;
-        }
-        await existing.save();
-        return res.json({ fee: existing.toJSON() });
+      existing = existingList[0] || null;
+    } else if (existingList.length > 0) {
+      const cleanSlug = String(courseSlug || "").toLowerCase();
+      const cleanTerm = String(finalTerm || "").toLowerCase();
+      existing =
+        existingList.find((ef) => {
+          if (cleanSlug && String(ef.courseSlug || "").toLowerCase() === cleanSlug) return true;
+          if (cleanTerm && String(ef.term || "").toLowerCase() === cleanTerm) return true;
+          return false;
+        }) || (existingList.length === 1 && !cleanSlug ? existingList[0] : null);
+    }
+
+    if (existing) {
+      existing.studentId = normalizedStudentId;
+      existing.term = finalTerm;
+      if (courseSlug) existing.courseSlug = courseSlug;
+      if (academicYear) existing.academicYear = academicYear;
+      existing.totalAmount = Number(totalAmount);
+      existing.amountPaid = Number(amountPaid || 0);
+      if (dueDate) existing.dueDate = dueDate;
+      if (notes) existing.notes = notes;
+      if (Array.isArray(installments) && installments.length > 0) {
+        existing.installments = installments;
       }
+      if (Array.isArray(paymentHistory) && paymentHistory.length > 0) {
+        existing.paymentHistory = paymentHistory;
+      }
+      await existing.save();
+      return res.json({ fee: existing.toJSON() });
     }
 
     const created = await Fee.create({
       id: genId(),
-      studentId,
+      studentId: normalizedStudentId,
       term: finalTerm,
+      ...(courseSlug ? { courseSlug } : {}),
+      ...(academicYear ? { academicYear } : {}),
       totalAmount: Number(totalAmount),
       amountPaid: Number(amountPaid || 0),
       dueDate,
       notes,
       ...(Array.isArray(installments) && installments.length > 0 ? { installments } : {}),
+      ...(Array.isArray(paymentHistory) ? { paymentHistory } : {}),
       createdAt: Date.now(),
     });
     res.status(201).json({ fee: created.toJSON() });
@@ -1055,9 +1219,13 @@ router.put("/fees/:id", staffOrAdmin, async (req, res) => {
   try {
     const existing = await Fee.findOne({ id: req.params.id });
     if (!existing) return res.status(404).json({ error: "Fee record not found." });
-    Object.assign(existing, req.body);
-    if (req.body.totalAmount !== undefined) existing.totalAmount = Number(req.body.totalAmount);
-    if (req.body.amountPaid !== undefined) existing.amountPaid = Number(req.body.amountPaid);
+    const safeUpdates = { ...(req.body || {}) };
+    // Never allow reassigning an existing fee record to a different student!
+    delete safeUpdates.studentId;
+    delete safeUpdates.id;
+    Object.assign(existing, safeUpdates);
+    if (safeUpdates.totalAmount !== undefined) existing.totalAmount = Number(safeUpdates.totalAmount);
+    if (safeUpdates.amountPaid !== undefined) existing.amountPaid = Number(safeUpdates.amountPaid);
     await existing.save();
     res.json({ fee: existing.toJSON() });
   } catch (err) {
@@ -1183,9 +1351,12 @@ router.delete("/inquiries/:id", staffOrAdmin, async (req, res) => {
 
 router.post("/activity-log", staffOrAdmin, async (req, res) => {
   try {
+    const resolvedActorRole =
+      req.body?.staffId === "system" ? "system" : req.auth.role || req.body?.actorRole || "staff";
     const doc = await ActivityLog.create({
       id: genId(),
       ...req.body,
+      actorRole: resolvedActorRole,
       createdAt: Date.now(),
     });
     res.status(201).json({ entry: doc.toJSON() });
@@ -1196,6 +1367,13 @@ router.post("/activity-log", staffOrAdmin, async (req, res) => {
 
 router.delete("/activity-log/:id", staffOrAdmin, async (req, res) => {
   try {
+    const target = await ActivityLog.findOne({ id: req.params.id });
+    if (target && req.auth.role !== "admin") {
+      const users = await User.find();
+      if (isAdminActivityEntry(target, users)) {
+        return res.status(403).json({ error: "Staff cannot delete administrator activity entries." });
+      }
+    }
     await ActivityLog.deleteOne({ id: req.params.id });
     res.json({ ok: true });
   } catch (err) {
@@ -1206,10 +1384,30 @@ router.delete("/activity-log/:id", staffOrAdmin, async (req, res) => {
 router.delete("/activity-log", staffOrAdmin, async (req, res) => {
   try {
     const { institute } = req.query;
-    if (!institute || institute === "all") {
-      await ActivityLog.deleteMany({});
+    if (req.auth.role === "admin") {
+      if (!institute || institute === "all") {
+        await ActivityLog.deleteMany({});
+      } else {
+        await ActivityLog.deleteMany({ institute });
+      }
     } else {
-      await ActivityLog.deleteMany({ institute });
+      const [allLogs, users] = await Promise.all([ActivityLog.find(), User.find()]);
+      const staffInst = req.auth.institute;
+      const idsToDelete = allLogs
+        .filter((entry) => {
+          if (isAdminActivityEntry(entry, users)) return false;
+          if (staffInst && staffInst !== "all") {
+            return entry.institute === staffInst;
+          }
+          if (institute && institute !== "all") {
+            return entry.institute === institute;
+          }
+          return true;
+        })
+        .map((e) => e.id);
+      if (idsToDelete.length > 0) {
+        await ActivityLog.deleteMany({ id: { $in: idsToDelete } });
+      }
     }
     res.json({ ok: true });
   } catch (err) {

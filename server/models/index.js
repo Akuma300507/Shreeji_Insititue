@@ -10,6 +10,8 @@ function createSchema(definition, extraOptions = {}) {
         delete ret._id;
         delete ret.__v;
         delete ret.passwordHash;
+        delete ret.passwordEncrypted;
+        delete ret.password;
         return ret;
       },
     },
@@ -22,6 +24,7 @@ const userSchema = createSchema({
   id: { type: String, required: true, unique: true, index: true },
   email: { type: String, trim: true, lowercase: true, index: true },
   passwordHash: { type: String, select: false },
+  passwordEncrypted: { type: String, select: false },
   role: { type: String, required: true, enum: ["admin", "staff", "student"], index: true },
   name: { type: String, trim: true },
   institute: { type: String, default: "commerce" },
@@ -95,6 +98,7 @@ const feeSchema = createSchema({
   studentId: { type: String, required: true, index: true },
   academicYear: { type: String, index: true },
   courseSlug: { type: String },
+  paymentHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
 });
 
 const timetableSchema = createSchema({
@@ -123,6 +127,9 @@ const contactInquirySchema = createSchema({
 
 const activityLogSchema = createSchema({
   id: { type: String, required: true, unique: true, index: true },
+  staffId: { type: String, index: true },
+  staffName: { type: String },
+  actorRole: { type: String, index: true },
   institute: { type: String, index: true },
   createdAt: { type: Number, index: true },
 });

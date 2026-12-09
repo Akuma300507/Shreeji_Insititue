@@ -8,14 +8,14 @@ import PageTransition from "../components/PageTransition.jsx";
 
 const options = [
   {
-    to: "/register/computer",
-    title: "Computer Classes",
-    icon: "💻",
-  },
-  {
     to: "/register/commerce",
     title: "Commerce Classes",
     icon: "📘",
+  },
+  {
+    to: "/register/computer",
+    title: "Computer Classes",
+    icon: "💻",
   },
 ];
 

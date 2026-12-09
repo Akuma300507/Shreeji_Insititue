@@ -9,6 +9,7 @@ import {
   watchAnnouncements,
   watchActivityLog,
   getRecordAcademicYear,
+  isAdminActivityEntry,
   WEEKDAYS,
 } from "../../services/localDataService.js";
 import {
@@ -37,6 +38,17 @@ export default function TeacherDashboardHome() {
   const instituteAnnouncements = announcements.filter((a) =>
     announcementAppliesToInstitute(a, profile?.institute)
   );
+
+  const isAdminViewer = profile?.role === "admin";
+  const visibleActivity = activity.filter((entry) => {
+    if (!isAdminViewer) {
+      if (isAdminActivityEntry(entry)) return false;
+      if (profile?.institute && profile.institute !== "all") {
+        if (entry.institute && entry.institute !== profile.institute) return false;
+      }
+    }
+    return true;
+  });
 
   const todayName = WEEKDAYS[new Date().getDay() - 1] || WEEKDAYS[0];
   const instituteTitle = getInstituteLabel(profile?.institute);
@@ -235,16 +247,16 @@ export default function TeacherDashboardHome() {
             </Link>
           </div>
 
-          {activity.length === 0 ? (
+          {visibleActivity.length === 0 ? (
             <div className="text-center py-10 text-slate-400 text-xs bg-slate-50 rounded-xl">
               <span className="text-3xl block mb-2">📜</span>
               No activity recorded yet.
             </div>
           ) : (
             <div className="space-y-2.5">
-              {activity.slice(0, 4).map((item, i) => (
+              {visibleActivity.slice(0, 4).map((item, i) => (
                 <div
-                  key={i}
+                  key={item.id || i}
                   className="p-3 bg-slate-50 rounded-xl border border-slate-200/70 flex items-start gap-3"
                 >
                   <span className="text-base shrink-0 mt-0.5">📌</span>
@@ -254,7 +266,9 @@ export default function TeacherDashboardHome() {
                       {item.message}
                     </p>
                     <span className="text-[10px] text-slate-400 mt-1 block">
-                      {item.timestamp ? new Date(item.timestamp).toLocaleString() : "Recently"}
+                      {item.createdAt || item.timestamp
+                        ? new Date(item.createdAt || item.timestamp).toLocaleString()
+                        : "Recently"}
                     </span>
                   </div>
                 </div>

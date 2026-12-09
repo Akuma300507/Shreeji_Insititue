@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { watchActivityLog, clearActivityLog, deleteActivityLogEntry } from "../../services/localDataService.js";
+import {
+  watchActivityLog,
+  clearActivityLog,
+  deleteActivityLogEntry,
+  isAdminActivityEntry,
+} from "../../services/localDataService.js";
 import { getInstituteLabel } from "../../data/commerce.js";
 import { useAuth } from "../../context/AuthContext.jsx";
 
@@ -22,9 +27,17 @@ export default function StaffActivityLog() {
 
   useEffect(() => watchActivityLog(setLog), []);
 
-  const visibleLog = profile?.institute && profile?.institute !== "all"
-    ? log.filter((entry) => !entry.institute || entry.institute === profile.institute)
-    : log;
+  const isAdminViewer = profile?.role === "admin";
+
+  const visibleLog = log.filter((entry) => {
+    if (!isAdminViewer) {
+      if (isAdminActivityEntry(entry)) return false;
+      if (profile?.institute && profile.institute !== "all") {
+        if (entry.institute && entry.institute !== profile.institute) return false;
+      }
+    }
+    return true;
+  });
 
   const handleClearAll = async () => {
     if (!window.confirm("Are you sure you want to clear the activity log? This cannot be undone.")) {
@@ -104,9 +117,26 @@ export default function StaffActivityLog() {
                     <span className="font-semibold">{entry.staffName || "Staff"}</span>{" "}
                     {entry.message}
                   </p>
-                  <div className="flex items-center gap-2 mt-1">
+                  <div className="flex items-center gap-2 mt-1 flex-wrap">
+                    {isAdminViewer && (
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider rounded-pill px-2 py-0.5 border ${
+                          isAdminActivityEntry(entry)
+                            ? "bg-red-50 text-primary-red border-red-200"
+                            : entry.actorRole === "system" || entry.staffId === "system"
+                            ? "bg-blue-50 text-blue-700 border-blue-200"
+                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        }`}
+                      >
+                        {isAdminActivityEntry(entry)
+                          ? "Admin"
+                          : entry.actorRole === "system" || entry.staffId === "system"
+                          ? "System"
+                          : "Staff"}
+                      </span>
+                    )}
                     <span className="text-xs bg-surface-soft text-text-muted rounded-pill px-2.5 py-0.5">
-                      {getInstituteLabel(entry.institute)}
+                      {entry.institute === "all" ? "All Institutes" : getInstituteLabel(entry.institute)}
                     </span>
                     <span className="text-xs text-text-muted">{timeAgo(entry.createdAt)}</span>
                   </div>
