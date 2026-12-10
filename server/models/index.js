@@ -58,6 +58,13 @@ const admissionSchema = createSchema({
   institute: { type: String, index: true },
   academicYear: { type: String, index: true },
   status: { type: String, index: true },
+  admittedAt: { type: Number },
+  admittedStudentId: { type: String },
+  assignedRollNumber: { type: String },
+  assignedSection: { type: String },
+  className: { type: String },
+  classOrCourse: { type: String },
+  generatedCredentials: { type: mongoose.Schema.Types.Mixed },
   createdAt: { type: Number, index: true },
 });
 
@@ -76,21 +83,35 @@ const attendanceSchema = createSchema({
   date: { type: String, required: true, index: true },
   courseSlug: { type: String, index: true },
   status: { type: String, required: true },
+  notes: { type: String },
+  createdAt: { type: Number },
+  updatedAt: { type: Number },
 });
 
 const staffAttendanceSchema = createSchema({
   id: { type: String, required: true, unique: true, index: true },
   staffId: { type: String, required: true, index: true },
+  staffName: { type: String },
   date: { type: String, required: true, index: true },
   status: { type: String, required: true },
+  notes: { type: String },
+  checkIn: { type: String },
+  checkOut: { type: String },
+  createdAt: { type: Number },
+  updatedAt: { type: Number },
 });
 
 const resultSchema = createSchema({
   id: { type: String, required: true, unique: true, index: true },
   studentId: { type: String, required: true, index: true },
   subject: { type: String, required: true },
+  marksObtained: { type: Number, default: 0 },
+  totalMarks: { type: Number, default: 100 },
+  grade: { type: String },
   testDate: { type: String },
   testName: { type: String },
+  createdAt: { type: Number },
+  updatedAt: { type: Number },
 });
 
 const feeSchema = createSchema({
@@ -98,7 +119,16 @@ const feeSchema = createSchema({
   studentId: { type: String, required: true, index: true },
   academicYear: { type: String, index: true },
   courseSlug: { type: String },
+  courseName: { type: String },
+  term: { type: String },
+  totalAmount: { type: Number, default: 0 },
+  amountPaid: { type: Number, default: 0 },
+  dueDate: { type: String },
+  notes: { type: String, default: "" },
+  installments: { type: [mongoose.Schema.Types.Mixed], default: [] },
   paymentHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  createdAt: { type: Number },
+  updatedAt: { type: Number },
 });
 
 const timetableSchema = createSchema({

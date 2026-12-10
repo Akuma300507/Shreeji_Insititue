@@ -454,18 +454,24 @@ router.post("/admissions/:id/finalize", staffOrAdmin, async (req, res) => {
     }
 
     // 4. Update Registration
-    reg.status = "admitted";
-    reg.admittedAt = Date.now();
-    reg.admittedStudentId = studentRecordId;
-    reg.assignedRollNumber = assignedRoll;
-    reg.assignedSection = assignedSection;
-    reg.className = assignedClassName;
-    reg.classOrCourse = assignedBatch;
-    reg.generatedCredentials = {
-      email: cleanEmail,
-      rollNumber: assignedRoll,
-    };
-    await reg.save();
+    await Admission.findOneAndUpdate(
+      { id: reg.id },
+      {
+        $set: {
+          status: "admitted",
+          admittedAt: Date.now(),
+          admittedStudentId: studentRecordId,
+          assignedRollNumber: assignedRoll,
+          assignedSection: assignedSection,
+          className: assignedClassName,
+          classOrCourse: assignedBatch,
+          generatedCredentials: {
+            email: cleanEmail,
+            rollNumber: assignedRoll,
+          },
+        },
+      }
+    );
 
     await recordActivityLog({
       staffId:
@@ -850,17 +856,22 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
         : existingStudentFees[0] || null;
 
       if (matchingExistingFee) {
-        if (feeTotal > 0) matchingExistingFee.totalAmount = feeTotal;
+        const feeUpdates = {
+          academicYear,
+          courseSlug: c.courseSlug || matchingExistingFee.courseSlug,
+          term: isComp ? `Course Fee (${c.courseName})` : "Annual Tuition Fees",
+          updatedAt: Date.now(),
+        };
+        if (feeTotal > 0) feeUpdates.totalAmount = feeTotal;
         if (feePaid > 0 && Number(matchingExistingFee.amountPaid || 0) === 0) {
-          matchingExistingFee.amountPaid = feePaid;
-          matchingExistingFee.paymentHistory = initialHistory;
+          feeUpdates.amountPaid = feePaid;
+          feeUpdates.paymentHistory = initialHistory;
         }
-        matchingExistingFee.academicYear = academicYear;
-        matchingExistingFee.courseSlug = c.courseSlug || matchingExistingFee.courseSlug;
-        matchingExistingFee.term = isComp
-          ? `Course Fee (${c.courseName})`
-          : "Annual Tuition Fees";
-        await matchingExistingFee.save();
+        await Fee.findOneAndUpdate(
+          { id: matchingExistingFee.id },
+          { $set: feeUpdates },
+          { new: true }
+        );
       } else {
         await Fee.create({
           id: genId(),
@@ -1004,10 +1015,18 @@ router.put("/attendance", staffOrAdmin, async (req, res) => {
     );
 
     if (match) {
-      match.status = status;
-      if (courseSlug) match.courseSlug = courseSlug;
-      await match.save();
-      return res.json({ record: match.toJSON() });
+      const updated = await Attendance.findOneAndUpdate(
+        { id: match.id },
+        {
+          $set: {
+            status,
+            ...(courseSlug ? { courseSlug } : {}),
+            updatedAt: Date.now(),
+          },
+        },
+        { new: true }
+      );
+      return res.json({ record: updated.toJSON() });
     }
 
     const created = await Attendance.create({
@@ -1029,9 +1048,16 @@ router.put("/staff-attendance", staffOrAdmin, async (req, res) => {
     const { staffId, date } = payload;
     const existing = await StaffAttendance.findOne({ staffId, date });
     if (existing) {
-      Object.assign(existing, payload, { updatedAt: Date.now() });
-      await existing.save();
-      return res.json({ record: existing.toJSON() });
+      const safePayload = { ...payload };
+      delete safePayload.id;
+      delete safePayload._id;
+      delete safePayload.__v;
+      const updated = await StaffAttendance.findOneAndUpdate(
+        { id: existing.id },
+        { $set: { ...safePayload, updatedAt: Date.now() } },
+        { new: true }
+      );
+      return res.json({ record: updated.toJSON() });
     }
 
     const created = await StaffAttendance.create({
@@ -1052,9 +1078,16 @@ router.put("/staff-attendance/bulk", staffOrAdmin, async (req, res) => {
     for (const r of records || []) {
       const existing = await StaffAttendance.findOne({ staffId: r.staffId, date });
       if (existing) {
-        Object.assign(existing, r, { date, updatedAt: Date.now() });
-        await existing.save();
-        saved.push(existing.toJSON());
+        const safeRec = { ...r };
+        delete safeRec.id;
+        delete safeRec._id;
+        delete safeRec.__v;
+        const updated = await StaffAttendance.findOneAndUpdate(
+          { id: existing.id },
+          { $set: { ...safeRec, date, updatedAt: Date.now() } },
+          { new: true }
+        );
+        saved.push(updated.toJSON());
       } else {
         const created = await StaffAttendance.create({
           id: genId(),
@@ -1097,14 +1130,30 @@ router.put("/results/:id", staffOrAdmin, async (req, res) => {
   try {
     const existing = await Result.findOne({ id: req.params.id });
     if (!existing) return res.status(404).json({ error: "Result not found." });
-    Object.assign(existing, req.body);
-    if (req.body.marksObtained !== undefined || req.body.totalMarks !== undefined) {
-      existing.marksObtained = Number(existing.marksObtained);
-      existing.totalMarks = Number(existing.totalMarks);
-      existing.grade = gradeFor(existing.marksObtained, existing.totalMarks);
+    const safeUpdates = { ...(req.body || {}) };
+    delete safeUpdates.id;
+    delete safeUpdates._id;
+    delete safeUpdates.__v;
+    if (safeUpdates.marksObtained !== undefined || safeUpdates.totalMarks !== undefined) {
+      const m =
+        safeUpdates.marksObtained !== undefined
+          ? Number(safeUpdates.marksObtained)
+          : Number(existing.marksObtained);
+      const t =
+        safeUpdates.totalMarks !== undefined
+          ? Number(safeUpdates.totalMarks)
+          : Number(existing.totalMarks);
+      safeUpdates.marksObtained = m;
+      safeUpdates.totalMarks = t;
+      safeUpdates.grade = gradeFor(m, t);
     }
-    await existing.save();
-    res.json({ result: existing.toJSON() });
+    safeUpdates.updatedAt = Date.now();
+    const updated = await Result.findOneAndUpdate(
+      { id: req.params.id },
+      { $set: safeUpdates },
+      { new: true }
+    );
+    res.json({ result: updated.toJSON() });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1176,23 +1225,32 @@ router.post("/fees", staffOrAdmin, async (req, res) => {
         }) || (existingList.length === 1 && !cleanSlug ? existingList[0] : null);
     }
 
+    const fallbackDueDate = dueDate || `${academicYear || new Date().getFullYear()}-12-31`;
+
     if (existing) {
-      existing.studentId = normalizedStudentId;
-      existing.term = finalTerm;
-      if (courseSlug) existing.courseSlug = courseSlug;
-      if (academicYear) existing.academicYear = academicYear;
-      existing.totalAmount = Number(totalAmount);
-      existing.amountPaid = Number(amountPaid || 0);
-      if (dueDate) existing.dueDate = dueDate;
-      if (notes) existing.notes = notes;
+      const updateFields = {
+        studentId: normalizedStudentId,
+        term: finalTerm,
+        totalAmount: Number(totalAmount || 0),
+        amountPaid: Number(amountPaid || 0),
+        dueDate: dueDate || existing.dueDate || fallbackDueDate,
+        updatedAt: Date.now(),
+      };
+      if (courseSlug) updateFields.courseSlug = courseSlug;
+      if (academicYear) updateFields.academicYear = academicYear;
+      if (notes !== undefined && notes !== "") updateFields.notes = notes;
       if (Array.isArray(installments) && installments.length > 0) {
-        existing.installments = installments;
+        updateFields.installments = installments;
       }
       if (Array.isArray(paymentHistory) && paymentHistory.length > 0) {
-        existing.paymentHistory = paymentHistory;
+        updateFields.paymentHistory = paymentHistory;
       }
-      await existing.save();
-      return res.json({ fee: existing.toJSON() });
+      const updated = await Fee.findOneAndUpdate(
+        { id: existing.id },
+        { $set: updateFields },
+        { new: true }
+      );
+      return res.json({ fee: updated.toJSON() });
     }
 
     const created = await Fee.create({
@@ -1201,12 +1259,12 @@ router.post("/fees", staffOrAdmin, async (req, res) => {
       term: finalTerm,
       ...(courseSlug ? { courseSlug } : {}),
       ...(academicYear ? { academicYear } : {}),
-      totalAmount: Number(totalAmount),
+      totalAmount: Number(totalAmount || 0),
       amountPaid: Number(amountPaid || 0),
-      dueDate,
+      dueDate: fallbackDueDate,
       notes,
       ...(Array.isArray(installments) && installments.length > 0 ? { installments } : {}),
-      ...(Array.isArray(paymentHistory) ? { paymentHistory } : {}),
+      paymentHistory: Array.isArray(paymentHistory) ? paymentHistory : [],
       createdAt: Date.now(),
     });
     res.status(201).json({ fee: created.toJSON() });
@@ -1217,17 +1275,23 @@ router.post("/fees", staffOrAdmin, async (req, res) => {
 
 router.put("/fees/:id", staffOrAdmin, async (req, res) => {
   try {
-    const existing = await Fee.findOne({ id: req.params.id });
-    if (!existing) return res.status(404).json({ error: "Fee record not found." });
     const safeUpdates = { ...(req.body || {}) };
-    // Never allow reassigning an existing fee record to a different student!
+    // Never allow reassigning an existing fee record to a different student or overriding DB identifiers!
     delete safeUpdates.studentId;
     delete safeUpdates.id;
-    Object.assign(existing, safeUpdates);
-    if (safeUpdates.totalAmount !== undefined) existing.totalAmount = Number(safeUpdates.totalAmount);
-    if (safeUpdates.amountPaid !== undefined) existing.amountPaid = Number(safeUpdates.amountPaid);
-    await existing.save();
-    res.json({ fee: existing.toJSON() });
+    delete safeUpdates._id;
+    delete safeUpdates.__v;
+    if (safeUpdates.totalAmount !== undefined) safeUpdates.totalAmount = Number(safeUpdates.totalAmount);
+    if (safeUpdates.amountPaid !== undefined) safeUpdates.amountPaid = Number(safeUpdates.amountPaid);
+    safeUpdates.updatedAt = Date.now();
+
+    const updated = await Fee.findOneAndUpdate(
+      { id: req.params.id },
+      { $set: safeUpdates },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ error: "Fee record not found." });
+    res.json({ fee: updated.toJSON() });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1263,8 +1327,11 @@ router.put("/timetable", staffOrAdmin, async (req, res) => {
         },
       });
     } else {
-      tt.days = { ...(tt.days || {}), [day]: entries || [] };
-      await tt.save();
+      tt = await Timetable.findOneAndUpdate(
+        { batch },
+        { $set: { days: { ...(tt.days || {}), [day]: entries || [] } } },
+        { new: true }
+      );
     }
     res.json({ timetable: tt.toJSON() });
   } catch (err) {

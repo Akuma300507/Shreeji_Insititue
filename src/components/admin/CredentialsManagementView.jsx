@@ -24,12 +24,12 @@ function safeCopy(text) {
   }
 }
 
-export default function CredentialsManagementView({ initialSubTab = "admin" }) {
+export default function CredentialsManagementView({ initialSubTab = "all" }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
   const [accounts, setAccounts] = useState({ admins: [], staff: [], students: [] });
-  const [roleTab, setRoleTab] = useState(initialSubTab); // "admin" | "staff" | "student"
+  const [roleTab, setRoleTab] = useState(initialSubTab); // "all" | "admin" | "staff" | "student"
   const [search, setSearch] = useState("");
   const [deptFilter, setDeptFilter] = useState("all"); // "all" | "commerce" | "computer"
   const [hiddenPassMap, setHiddenPassMap] = useState({});
@@ -194,6 +194,14 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
     }
   };
 
+  const filteredAdmins = useMemo(() => {
+    return accounts.admins.filter((a) => {
+      if (!search.trim()) return true;
+      const q = search.toLowerCase();
+      return `${a.name} ${a.adminId || ""} ${a.email || ""}`.toLowerCase().includes(q);
+    });
+  }, [accounts.admins, search]);
+
   const filteredStaff = useMemo(() => {
     return accounts.staff.filter((s) => {
       if (deptFilter !== "all" && s.institute !== deptFilter) return false;
@@ -216,6 +224,70 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
     });
   }, [accounts.students, deptFilter, search]);
 
+  const allUnifiedAccounts = useMemo(() => {
+    const adminRows = filteredAdmins.map((a) => ({
+      rowKey: `all_adm_${a.id || a.adminId}`,
+      role: "admin",
+      roleLabel: "Admin",
+      roleIcon: "🛡️",
+      loginId: a.adminId || "P3",
+      rollNumber: "",
+      name: a.name || "Administrator",
+      subtitle: "Super Admin",
+      email: a.email || "",
+      institute: "all",
+      password: a.password || "",
+      hasLoginAccount: true,
+      raw: a,
+    }));
+
+    const staffRows = filteredStaff.map((s) => ({
+      rowKey: `all_stf_${s.id || s.staffId}`,
+      role: "staff",
+      roleLabel: "Staff",
+      roleIcon: "👩‍🏫",
+      loginId: s.staffId || s.id,
+      rollNumber: "",
+      name: s.name || "Staff",
+      subtitle: s.designation || "Faculty",
+      email: s.email || "",
+      institute: s.institute || "commerce",
+      password: s.password || "",
+      hasLoginAccount: true,
+      raw: s,
+    }));
+
+    const studentRows = filteredStudents.map((st) => ({
+      rowKey: `all_stu_${st.studentRecordId || st.userId}`,
+      role: "student",
+      roleLabel: "Student",
+      roleIcon: "🎓",
+      loginId: st.studentId || "—",
+      rollNumber: st.rollNumber || "",
+      name: st.name || "Student",
+      subtitle: st.classLabel || "",
+      email: st.email || "",
+      institute: st.institute || "commerce",
+      password: st.password || "",
+      hasLoginAccount: st.hasLoginAccount,
+      raw: st,
+    }));
+
+    return [...adminRows, ...staffRows, ...studentRows];
+  }, [filteredAdmins, filteredStaff, filteredStudents]);
+
+  const legacyMissingPassCount = useMemo(() => {
+    const allList = [
+      ...accounts.admins.map((a) => ({ hasLoginAccount: true, password: a.password })),
+      ...accounts.staff.map((s) => ({ hasLoginAccount: true, password: s.password })),
+      ...accounts.students,
+    ];
+    return allList.filter((item) => item.hasLoginAccount !== false && !item.password).length;
+  }, [accounts]);
+
+  const totalAccountCount =
+    accounts.admins.length + accounts.staff.length + accounts.students.length;
+
   return (
     <div className="flex flex-col gap-6">
       {/* Header */}
@@ -235,6 +307,7 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
         {/* Role Switcher Pills */}
         <div className="flex items-center gap-1.5 bg-surface-soft p-1 rounded-xl border border-surface-border overflow-x-auto">
           {[
+            { id: "all", label: "All Accounts", icon: "👥", count: totalAccountCount },
             { id: "admin", label: "Admin (Self)", icon: "🛡️", count: accounts.admins.length },
             { id: "staff", label: "Staff", icon: "👩‍🏫", count: accounts.staff.length },
             { id: "student", label: "Students", icon: "🎓", count: accounts.students.length },
@@ -272,6 +345,15 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
           <button type="button" onClick={() => setBannerMsg("")} className="text-xs font-bold">
             ✕
           </button>
+        </div>
+      )}
+
+      {legacyMissingPassCount > 0 && (
+        <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+          <span className="text-base leading-none mt-0.5">ℹ️</span>
+          <div>
+            <strong>{legacyMissingPassCount} older account(s)</strong> were created before password viewing was enabled (only one-way bcrypt hashes were stored). Their current password will appear automatically once they next sign in, or click <strong>Set / Reset Password</strong> on any row to assign a visible password immediately.
+          </div>
         </div>
       )}
 
@@ -553,7 +635,7 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
       )}
 
       {/* ================================================================
-          2. STAFF & STUDENTS TOOLBAR
+          2. ALL / STAFF / STUDENTS TOOLBAR
           ================================================================ */}
       {roleTab !== "admin" && (
         <div className="bg-white p-4 rounded-lg border border-surface-border shadow-xs flex flex-col md:flex-row gap-3 items-center justify-between">
@@ -564,7 +646,9 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
-                roleTab === "staff"
+                roleTab === "all"
+                  ? "Search admin, staff, or students by name, ID, email..."
+                  : roleTab === "staff"
                   ? "Search staff by name, Staff ID, email..."
                   : "Search students by name, Student ID, Roll No, email..."
               }
@@ -602,6 +686,135 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* ================================================================
+          2B. ALL ACCOUNTS TABLE (ADMIN + STAFF + STUDENTS)
+          ================================================================ */}
+      {roleTab === "all" && (
+        <div className="bg-white rounded-lg border border-surface-border shadow-xs overflow-hidden">
+          {allUnifiedAccounts.length === 0 ? (
+            <div className="p-10 text-center text-sm text-text-muted">
+              No accounts match your filter.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="bg-surface-soft border-b border-surface-border text-text-muted font-semibold text-[11px] uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4">Name &amp; Department</th>
+                    <th className="py-3 px-4">Login ID</th>
+                    <th className="py-3 px-4">Login Email</th>
+                    <th className="py-3 px-4">Current Password</th>
+                    <th className="py-3 px-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-border">
+                  {allUnifiedAccounts.map((acc) => {
+                    const visible = !hiddenPassMap[acc.rowKey];
+                    return (
+                      <tr key={acc.rowKey} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span
+                            className={`text-[11px] font-bold px-2.5 py-1 rounded-full border inline-flex items-center gap-1 ${
+                              acc.role === "admin"
+                                ? "bg-red-50 text-primary-red border-red-200"
+                                : acc.role === "staff"
+                                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            }`}
+                          >
+                            <span>{acc.roleIcon}</span>
+                            <span>{acc.roleLabel}</span>
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4 min-w-[180px]">
+                          <div className="font-semibold text-text-heading">{acc.name}</div>
+                          <div className="text-[11px] text-text-muted flex items-center gap-1.5 flex-wrap">
+                            <span>
+                              {acc.institute === "all"
+                                ? "All Institutes"
+                                : acc.institute === "computer"
+                                ? "💻 Computer"
+                                : "💼 Commerce"}
+                            </span>
+                            {acc.subtitle && <span>· {acc.subtitle}</span>}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <div className="font-mono font-bold text-xs bg-slate-100 border border-slate-200 px-2.5 py-1 rounded text-slate-800 w-fit">
+                            {acc.loginId}
+                          </div>
+                          {acc.rollNumber && acc.rollNumber !== "—" && acc.rollNumber !== acc.loginId && (
+                            <div className="text-[11px] text-text-muted font-mono mt-1">
+                              Roll: <strong className="text-text-heading">{acc.rollNumber}</strong>
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap font-medium text-text-heading">
+                          {acc.email || (
+                            <span className="text-xs text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 font-semibold">
+                              No Email Set
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {acc.hasLoginAccount ? (
+                            acc.password ? (
+                              <div className="inline-flex items-center gap-1.5 bg-surface-soft border border-surface-border px-2.5 py-1 rounded">
+                                <span className="font-mono font-bold text-xs text-emerald-700">
+                                  {visible ? acc.password : "••••••••"}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => togglePassVisible(acc.rowKey)}
+                                  className="text-xs text-text-muted hover:text-text-heading"
+                                  title={visible ? "Hide Password" : "Show Password"}
+                                >
+                                  {visible ? "🙈" : "👁️"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => triggerCopy(acc.password || "", `${acc.rowKey}_cp`)}
+                                  className="text-xs text-text-muted hover:text-primary-red"
+                                  title="Copy Password"
+                                >
+                                  {copiedKey === `${acc.rowKey}_cp` ? "✓" : "📋"}
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(acc.raw, acc.role)}
+                                className="text-[11px] font-semibold px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer"
+                              >
+                                Legacy (Set / Reset Password)
+                              </button>
+                            )
+                          ) : (
+                            <span className="text-[11px] font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                              No Portal Login
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(acc.raw, acc.role)}
+                            className="px-3 py-1.5 rounded-md bg-primary-lightred/70 hover:bg-primary-red text-primary-red hover:text-white border border-primary-red/20 text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            {acc.hasLoginAccount ? "✏️ Change ID & Password" : "+ Assign ID & Password"}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -681,9 +894,13 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                               </button>
                             </div>
                           ) : (
-                            <span className="text-[11px] font-semibold px-2.5 py-1 rounded bg-amber-50 text-amber-700 border border-amber-200">
-                              Click Change ID &amp; Password to set
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(s, "staff")}
+                              className="text-[11px] font-semibold px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer"
+                            >
+                              Legacy (Set / Reset Password)
+                            </button>
                           )}
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -794,9 +1011,13 @@ export default function CredentialsManagementView({ initialSubTab = "admin" }) {
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-[11px] font-semibold px-2.5 py-1 rounded bg-amber-50 text-amber-700 border border-amber-200">
-                                Click Change ID &amp; Password to set
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(st, "student")}
+                                className="text-[11px] font-semibold px-2.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 cursor-pointer"
+                              >
+                                Legacy (Set / Reset Password)
+                              </button>
                             )
                           ) : (
                             <span className="text-[11px] font-semibold px-2.5 py-1 rounded bg-slate-100 text-slate-600 border border-slate-200">

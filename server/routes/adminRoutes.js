@@ -172,7 +172,8 @@ router.put("/staff/:staffId", adminOnly, async (req, res) => {
     delete updates._originalKey;
 
     const touchedCredentials = Boolean(updates.staffId || updates.email || req.body?.password);
-    Object.assign(targetUser, updates, {
+    targetUser.set({
+      ...updates,
       ...(touchedCredentials ? { credentialsUpdatedByAdmin: true } : {}),
       updatedAt: new Date().toISOString(),
     });

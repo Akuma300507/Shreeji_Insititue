@@ -1498,7 +1498,13 @@ export function feeStatus(fee) {
 export function watchFeesForStudent(studentId, callback) {
   return watchCollection("fees", (all) => {
     const students = readAll("students");
-    const st = students.find((s) => s.id === studentId || s.uid === studentId || s.studentId === studentId);
+    const st = students.find(
+      (s) =>
+        s.id === studentId ||
+        s.uid === studentId ||
+        s.studentId === studentId ||
+        s.rollNumber === studentId
+    );
     const idSet = new Set([studentId]);
     if (st) {
       if (st.id) idSet.add(st.id);
@@ -1686,16 +1692,23 @@ export async function updateFeeRecord(id, data) {
 
   if (isBackendActive()) {
     const { fee } = await apiPut(`/fees/${encodeURIComponent(id)}`, safeData);
-    writeAll(
-      "fees",
-      readAll("fees").map((f) => (f.id === id ? fee : f))
-    );
+    const currentFees = readAll("fees");
+    const nextFees = currentFees.some((f) => f.id === id)
+      ? currentFees.map((f) => (f.id === id ? fee : f))
+      : [...currentFees, fee];
+    writeAll("fees", nextFees);
     return fee;
   }
   const students = readAll("students");
   const all = readAll("fees").map((f) => {
     if (f.id !== id) return f;
-    const st = students.find((s) => s.id === f.studentId || s.uid === f.studentId || s.studentId === f.studentId);
+    const st = students.find(
+      (s) =>
+        s.id === f.studentId ||
+        s.uid === f.studentId ||
+        s.studentId === f.studentId ||
+        s.rollNumber === f.studentId
+    );
     const isCommerce =
       st?.institute === "commerce" ||
       (st?.class && st.class.toLowerCase().includes("commerce")) ||
@@ -1918,7 +1931,13 @@ export async function setAttendance(studentId, date, status, courseSlug) {
 export function watchAttendanceForStudent(studentId, callback, courseSlug) {
   return watchCollection("attendance", (all) => {
     const students = readAll("students");
-    const st = students.find((s) => s.id === studentId || s.uid === studentId || s.studentId === studentId);
+    const st = students.find(
+      (s) =>
+        s.id === studentId ||
+        s.uid === studentId ||
+        s.studentId === studentId ||
+        s.rollNumber === studentId
+    );
     const idSet = new Set([studentId]);
     if (st) {
       if (st.id) idSet.add(st.id);

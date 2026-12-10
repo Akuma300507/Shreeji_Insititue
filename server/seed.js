@@ -17,7 +17,7 @@ import {
   AcademicYearConfig,
   PdfTemplate,
 } from "./models/index.js";
-import { hashPassword, encryptPassword, verifyPassword } from "./utils/helpers.js";
+import { hashPassword, encryptPassword, decryptPassword, verifyPassword } from "./utils/helpers.js";
 
 /**
  * Ensures the clean production Master Admin account (ID: P3) exists
@@ -35,8 +35,9 @@ export async function ensureDatabaseSeeded() {
   const existingUsers = await User.countDocuments();
   if (existingUsers > 0) {
     const p3 = await User.findOne({ id: "admin-p3" }).select("+passwordHash +passwordEncrypted");
-    if (p3 && !p3.passwordEncrypted && p3.passwordHash) {
-      if (await verifyPassword("pragnesh@123", p3.passwordHash)) {
+    if (p3 && p3.passwordHash) {
+      const existingPlain = p3.passwordEncrypted ? decryptPassword(p3.passwordEncrypted) : null;
+      if (!existingPlain && (await verifyPassword("pragnesh@123", p3.passwordHash))) {
         p3.passwordEncrypted = encryptPassword("pragnesh@123");
         await p3.save();
       }

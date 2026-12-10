@@ -32,12 +32,18 @@ function genPaymentId() {
 // Match a fee record to its true student owner using primary ID first, then aliases
 function findStudentForFee(fee, studentList) {
   if (!fee?.studentId || !Array.isArray(studentList)) return null;
-  const fid = fee.studentId;
+  const fid = String(fee.studentId).trim();
+  const fidLower = fid.toLowerCase();
   return (
     studentList.find((s) => s.id === fid) ||
     studentList.find((s) => s.uid === fid) ||
     studentList.find((s) => s.studentId === fid) ||
     studentList.find((s) => s.rollNumber === fid) ||
+    studentList.find(
+      (s) =>
+        (s.studentId && String(s.studentId).trim().toLowerCase() === fidLower) ||
+        (s.rollNumber && String(s.rollNumber).trim().toLowerCase() === fidLower)
+    ) ||
     null
   );
 }
@@ -326,7 +332,10 @@ export default function TeacherFees() {
   const numericPaid = activeFee ? Math.max(0, Number(activeFee.amountPaid || 0)) : 0;
   const numericRemaining = Math.max(0, numericTotal - numericPaid);
   const isTotalModified = Boolean(
-    selectedStudentObj && activeFee && Number(totalInput || 0) !== Number(activeFee.totalAmount || 0)
+    selectedStudentObj &&
+      (activeFee
+        ? Number(totalInput || 0) !== Number(activeFee.totalAmount || 0)
+        : Number(totalInput || 0) > 0)
   );
 
   // Student selection handler
@@ -415,7 +424,8 @@ export default function TeacherFees() {
           dueDate: `${selectedYear !== "all" ? selectedYear : new Date().getFullYear()}-12-31`,
           installments: updatedInstallments,
           paymentHistory: [],
-          academicYear: selectedYear !== "all" ? selectedYear : "2026",
+          academicYear:
+            selectedYear !== "all" ? selectedYear : getRecordAcademicYear(selectedStudentObj),
         });
       }
 
@@ -449,6 +459,13 @@ export default function TeacherFees() {
     }
     if (numericTotal <= 0) {
       setFeedback({ type: "error", text: "Please enter a valid Total fee amount first." });
+      return;
+    }
+    if (numericTotal < numericPaid) {
+      setFeedback({
+        type: "error",
+        text: `Total fee (${formatINR(numericTotal)}) cannot be less than already paid amount (${formatINR(numericPaid)}).`,
+      });
       return;
     }
     if (amt > numericRemaining) {
@@ -547,7 +564,8 @@ export default function TeacherFees() {
             : `Payment recorded via ${modeInfo}`,
           installments: nextInstallments,
           paymentHistory: nextHistory,
-          academicYear: selectedYear !== "all" ? selectedYear : "2026",
+          academicYear:
+            selectedYear !== "all" ? selectedYear : getRecordAcademicYear(selectedStudentObj),
         });
       }
 
