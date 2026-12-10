@@ -41,6 +41,7 @@ app.use(express.urlencoded({ extended: true, limit: "25mb" }));
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
+    version: "2026-12-10-fee-fix-v2",
     database: mongoose.connection.readyState === 1 ? "connected" : "connecting",
     dbName: mongoose.connection.name || "shreeji_institute",
     timestamp: new Date().toISOString(),

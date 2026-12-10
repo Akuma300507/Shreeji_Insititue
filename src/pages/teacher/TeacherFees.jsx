@@ -81,7 +81,7 @@ function syncInstallmentsWithPaid(existingInstallments, totalAmount, totalPaid, 
 
   let baseList =
     Array.isArray(existingInstallments) && existingInstallments.length > 0
-      ? existingInstallments
+      ? existingInstallments.map((inst) => ({ ...inst }))
       : [
           {
             id: "inst-1",
@@ -102,6 +102,24 @@ function syncInstallmentsWithPaid(existingInstallments, totalAmount, totalPaid, 
             status: "Due",
           },
         ];
+
+  // Keep installment amounts aligned if totalAmount changed after creation
+  const currentSum = baseList.reduce((s, inst) => s + Math.max(0, Number(inst.amount) || 0), 0);
+  if (total !== currentSum && baseList.length > 0) {
+    const diff = total - currentSum;
+    const lastIdx = baseList.length - 1;
+    if (diff >= 0) {
+      baseList[lastIdx].amount = Math.max(0, Number(baseList[lastIdx].amount || 0) + diff);
+    } else {
+      let toReduce = Math.abs(diff);
+      for (let i = baseList.length - 1; i >= 0 && toReduce > 0; i--) {
+        const curAmt = Math.max(0, Number(baseList[i].amount) || 0);
+        const take = Math.min(curAmt, toReduce);
+        baseList[i].amount = curAmt - take;
+        toReduce -= take;
+      }
+    }
+  }
 
   return baseList.map((inst) => {
     const instAmt = Math.max(0, Number(inst.amount) || 0);
@@ -402,6 +420,7 @@ export default function TeacherFees() {
         ? `${activeCourseObj.courseName} Course Fee`
         : `${selectedStudentObj.class || "Course"} Fee`;
 
+      let savedFee = null;
       if (activeFee) {
         const updatedInstallments = syncInstallmentsWithPaid(
           activeFee.installments,
@@ -409,13 +428,13 @@ export default function TeacherFees() {
           numericPaid,
           todayIso()
         );
-        await updateFeeRecord(activeFee.id, {
+        savedFee = await updateFeeRecord(activeFee.id, {
           totalAmount: numericTotal,
           installments: updatedInstallments,
         });
       } else {
         const updatedInstallments = syncInstallmentsWithPaid([], numericTotal, 0, todayIso());
-        await addFeeRecord({
+        savedFee = await addFeeRecord({
           studentId: selectedStudentObj.id,
           term: termName,
           courseSlug: activeCourseObj?.courseSlug || selectedStudentObj.batch,
@@ -427,6 +446,12 @@ export default function TeacherFees() {
           academicYear:
             selectedYear !== "all" ? selectedYear : getRecordAcademicYear(selectedStudentObj),
         });
+      }
+
+      if (savedFee && Number(savedFee.totalAmount) !== numericTotal) {
+        throw new Error(
+          "Backend server did not save the updated Total fee (the live backend server may still be running an older deployment). Please redeploy/restart the backend server."
+        );
       }
 
       logActivity({
@@ -541,8 +566,9 @@ export default function TeacherFees() {
           ? `Cheque (#${payChequeNo.trim()}, ${payBankName.trim()})`
           : "Cash";
 
+      let savedFee = null;
       if (activeFee) {
-        await updateFeeRecord(activeFee.id, {
+        savedFee = await updateFeeRecord(activeFee.id, {
           totalAmount: numericTotal,
           amountPaid: newPaid,
           paymentHistory: nextHistory,
@@ -552,7 +578,7 @@ export default function TeacherFees() {
             : activeFee.notes,
         });
       } else {
-        await addFeeRecord({
+        savedFee = await addFeeRecord({
           studentId: selectedStudentObj.id,
           term: termName,
           courseSlug: activeCourseObj?.courseSlug || selectedStudentObj.batch,
@@ -567,6 +593,18 @@ export default function TeacherFees() {
           academicYear:
             selectedYear !== "all" ? selectedYear : getRecordAcademicYear(selectedStudentObj),
         });
+      }
+
+      if (
+        savedFee &&
+        (Number(savedFee.totalAmount) !== numericTotal ||
+          Number(savedFee.amountPaid) !== newPaid ||
+          !Array.isArray(savedFee.paymentHistory) ||
+          savedFee.paymentHistory.length < nextHistory.length)
+      ) {
+        throw new Error(
+          "Backend server did not save this payment (the live backend server is still running an outdated version that ignores fee updates). Please redeploy/restart the backend server and try again."
+        );
       }
 
       logActivity({
@@ -688,11 +726,17 @@ export default function TeacherFees() {
         todayIso()
       );
 
-      await updateFeeRecord(feeRecord.id, {
+      const savedFee = await updateFeeRecord(feeRecord.id, {
         amountPaid: newPaid,
         paymentHistory: updatedHistory,
         installments: updatedInstallments,
       });
+
+      if (savedFee && Number(savedFee.amountPaid) !== newPaid) {
+        throw new Error(
+          "Backend server did not save payment deletion. Please redeploy/restart the backend server."
+        );
+      }
 
       logActivity({
         staffId: profile?.id,

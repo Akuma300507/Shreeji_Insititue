@@ -36,6 +36,10 @@ export default function StudentFees() {
 
   const findCourseForFee = (f) => {
     if (!student?.courses || student.courses.length === 0) return null;
+    if (f.courseSlug) {
+      const bySlug = student.courses.find((c) => c.courseSlug === f.courseSlug);
+      if (bySlug) return bySlug;
+    }
     const termLower = (f.term || "").toLowerCase();
     return (
       student.courses.find(
@@ -60,8 +64,8 @@ export default function StudentFees() {
     return matched?.courseSlug === selectedCourseSlug;
   });
 
-  const totalAmount = displayedFees.reduce((sum, f) => sum + f.totalAmount, 0);
-  const totalPaid = displayedFees.reduce((sum, f) => sum + f.amountPaid, 0);
+  const totalAmount = displayedFees.reduce((sum, f) => sum + Number(f.totalAmount || 0), 0);
+  const totalPaid = displayedFees.reduce((sum, f) => sum + Number(f.amountPaid || 0), 0);
   const totalDue = Math.max(0, totalAmount - totalPaid);
 
   return (
