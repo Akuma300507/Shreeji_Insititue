@@ -183,9 +183,11 @@ export default function StudentFees() {
                   <div className="flex flex-col gap-1.5">
                     <div className="flex items-center gap-3 flex-wrap">
                       <h3 className="font-heading font-semibold text-lg text-text-heading">{termDisplay}</h3>
-                      <span className="text-xs font-semibold bg-surface-soft px-2.5 py-1 rounded-pill text-text-muted">
-                        {installments.length} Installment Plan
-                      </span>
+                      {installments.length > 0 && (
+                        <span className="text-xs font-semibold bg-surface-soft px-2.5 py-1 rounded-pill text-text-muted">
+                          {installments.length} {installments.length === 1 ? "Installment" : "Installments"} Paid
+                        </span>
+                      )}
                       {isCommerceStudent && (
                         <span className="text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-pill">
                           GSEB Commerce Unified Fee
@@ -243,13 +245,20 @@ export default function StudentFees() {
                 <div className="mt-2 flex flex-col gap-3">
                   <div className="flex items-center justify-between">
                     <span className="font-heading font-semibold text-sm text-text-heading">
-                      Installment Schedule ({paidInstCount} of {installments.length} Cleared)
+                      {installments.length > 0
+                        ? `Installment Schedule (${paidInstCount} ${paidInstCount === 1 ? "Payment" : "Payments"} Cleared)`
+                        : "Installment Schedule"}
                     </span>
                     <span className="text-xs text-text-muted">
                       Payable via UPI / Cash / Net Banking
                     </span>
                   </div>
 
+                  {installments.length === 0 ? (
+                    <div className="p-4 rounded-lg border border-dashed border-surface-border bg-surface-soft/50 text-xs text-text-muted">
+                      No payments or installments recorded yet. Once a payment is made, your installment breakdown will appear here.
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {installments.map((inst, idx) => {
                       const isPaid = inst.status === "Paid" || (inst.paidAmount >= inst.amount && inst.amount > 0);
@@ -318,6 +327,7 @@ export default function StudentFees() {
                       );
                     })}
                   </div>
+                  )}
                 </div>
 
                 {Array.isArray(f.paymentHistory) && f.paymentHistory.length > 0 && (

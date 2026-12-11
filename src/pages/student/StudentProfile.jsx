@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { getStudentByUid } from "../../services/localDataService.js";
-import { useDeviceSession } from "../../context/DeviceSessionContext.jsx";
 
 const Row = ({ label, value }) => (
   <div className="flex justify-between py-3.5 border-b border-surface-border last:border-0">
@@ -13,18 +12,6 @@ const Row = ({ label, value }) => (
 export default function StudentProfile() {
   const { user, profile } = useAuth();
   const [student, setStudent] = useState(null);
-  const [copied, setCopied] = useState(false);
-  const { sessionId, deviceId, physicalDevice, regenerateSession } = useDeviceSession();
-
-  const handleCopy = (text) => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text);
-      }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {}
-  };
 
   useEffect(() => {
     if (!user) return;
@@ -91,82 +78,6 @@ export default function StudentProfile() {
         <Row label="Parent Name" value={student?.parentName} />
         <Row label="Mobile Number" value={student?.mobile} />
         <Row label="Email" value={student?.email || user?.email} />
-      </div>
-
-      {/* Unique Session & Device Security Card */}
-      <div className="bg-white rounded-lg shadow-card p-6 border border-surface-border">
-        <div className="flex items-center gap-2.5 mb-4">
-          <span className="text-xl">🔐</span>
-          <div>
-            <h2 className="font-heading font-semibold text-base text-text-heading">
-              Unique Session &amp; Device Identity
-            </h2>
-            <p className="text-xs text-text-muted">
-              Unique identifier assigned to your active browser session and hardware device.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mb-4">
-          <div className="bg-surface-soft p-3.5 rounded-lg border border-surface-border">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted block mb-1">
-              Active Session Token
-            </span>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 truncate">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse flex-shrink-0" />
-                <span className="font-mono text-sm font-bold text-text-heading truncate">
-                  {sessionId}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleCopy(sessionId)}
-                className="text-xs font-semibold px-2 py-1 rounded bg-white border border-surface-border hover:bg-slate-50 text-text-muted hover:text-text-heading flex-shrink-0"
-              >
-                {copied ? "Copied!" : "Copy"}
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-surface-soft p-3.5 rounded-lg border border-surface-border">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-text-muted block mb-1">
-              Registered Device ID
-            </span>
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-sm font-bold text-text-heading truncate">
-                {deviceId}
-              </span>
-              <span className="text-xs font-semibold px-2 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase text-[10px] flex-shrink-0">
-                Verified
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-surface-soft/60 p-3 rounded-lg flex items-center justify-between flex-wrap gap-2 text-xs text-text-muted border border-surface-border/60">
-          <div className="flex items-center gap-3 flex-wrap">
-            <span>
-              Device: <strong className="text-text-heading capitalize">{physicalDevice.type}</strong>
-            </span>
-            <span>&bull;</span>
-            <span>
-              OS: <strong className="text-text-heading">{physicalDevice.os}</strong>
-            </span>
-            <span>&bull;</span>
-            <span>
-              Screen: <strong className="text-text-heading">{physicalDevice.width} &times; {physicalDevice.height}</strong>
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => regenerateSession()}
-            className="text-xs font-semibold text-primary-red hover:underline"
-          >
-            Refresh Session Token
-          </button>
-        </div>
       </div>
 
       <p className="text-xs text-text-muted">

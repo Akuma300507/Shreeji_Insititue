@@ -15,6 +15,7 @@ import {
   encryptPassword,
   suggestNextRollNumber,
   recordActivityLog,
+  buildInitialInstallments,
 } from "../utils/helpers.js";
 
 const router = express.Router();
@@ -219,7 +220,6 @@ router.post("/public/registrations", async (req, res) => {
     });
 
     const feeTotal = Number(data.totalFee) || (isComp ? 25000 : 22000);
-    const halfFee = Math.round(feeTotal / 2);
 
     await Fee.create({
       id: genId(),
@@ -231,24 +231,8 @@ router.post("/public/registrations", async (req, res) => {
       amountPaid: 0,
       dueDate: `${academicYear}-12-31`,
       notes: `Registered online via Application #${appNumber}. Roll No: ${assignedRoll}.`,
-      installments: [
-        {
-          id: "inst-1",
-          name: "1st Installment",
-          amount: halfFee,
-          paidAmount: 0,
-          dueDate: `${academicYear}-11-30`,
-          status: "Due",
-        },
-        {
-          id: "inst-2",
-          name: "2nd Installment",
-          amount: feeTotal - halfFee,
-          paidAmount: 0,
-          dueDate: `${Number(academicYear) + 1}-01-31`,
-          status: "Due",
-        },
-      ],
+      installments: buildInitialInstallments(0, regDate),
+      paymentHistory: [],
       createdAt: Date.now(),
     });
 

@@ -74,69 +74,122 @@ function feeMatchesCourse(fee, course) {
   );
 }
 
-// Synchronize installment schedule breakdown against totalPaid so StudentFees stays accurate
-function syncInstallmentsWithPaid(existingInstallments, totalAmount, totalPaid, paymentDate) {
-  const total = Math.max(0, Number(totalAmount) || 0);
-  let remainingToAllocate = Math.max(0, Number(totalPaid) || 0);
+function ordinalLabel(n) {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
 
-  let baseList =
-    Array.isArray(existingInstallments) && existingInstallments.length > 0
-      ? existingInstallments.map((inst) => ({ ...inst }))
-      : [
-          {
-            id: "inst-1",
-            name: "1st Installment",
-            amount: Math.round(total / 2),
-            paidAmount: 0,
-            dueDate: todayIso(),
-            paidDate: "",
-            status: "Due",
-          },
-          {
-            id: "inst-2",
-            name: "2nd Installment",
-            amount: Math.max(0, total - Math.round(total / 2)),
-            paidAmount: 0,
-            dueDate: todayIso(),
-            paidDate: "",
-            status: "Due",
-          },
-        ];
+// Build installment records strictly from actual paid amounts/history (never auto-create 0-paid 2nd installment)
+function buildInstallmentsFromHistory(paymentHistory, totalPaid, fallbackDate) {
+  const paidNum = Math.max(0, Number(totalPaid) || 0);
+  const validHistory = Array.isArray(paymentHistory)
+    ? paymentHistory.filter((p) => Number(p?.amount) > 0)
+    : [];
 
-  // Keep installment amounts aligned if totalAmount changed after creation
-  const currentSum = baseList.reduce((s, inst) => s + Math.max(0, Number(inst.amount) || 0), 0);
-  if (total !== currentSum && baseList.length > 0) {
-    const diff = total - currentSum;
-    const lastIdx = baseList.length - 1;
-    if (diff >= 0) {
-      baseList[lastIdx].amount = Math.max(0, Number(baseList[lastIdx].amount || 0) + diff);
-    } else {
-      let toReduce = Math.abs(diff);
-      for (let i = baseList.length - 1; i >= 0 && toReduce > 0; i--) {
-        const curAmt = Math.max(0, Number(baseList[i].amount) || 0);
-        const take = Math.min(curAmt, toReduce);
-        baseList[i].amount = curAmt - take;
-        toReduce -= take;
+  if (paidNum <= 0 && validHistory.length === 0) {
+    return [];
+  }
+
+  const list = [];
+  const histSum = validHistory.reduce((s, p) => s + Number(p.amount), 0);
+  const unaccounted = Math.max(0, paidNum - histSum);
+  const effectiveDate = fallbackDate || todayIso();
+
+  if (unaccounted > 0) {
+    list.push({
+      id: "inst-opening",
+      name: `${ordinalLabel(list.length + 1)} Installment`,
+      amount: unaccounted,
+      paidAmount: unaccounted,
+      dueDate: effectiveDate,
+      paidDate: effectiveDate,
+      status: "Paid",
+    });
+  }
+
+  validHistory.forEach((p, idx) => {
+    const pAmt = Number(p.amount);
+    const pDate = p.date || effectiveDate;
+    list.push({
+      id: p.id || `inst-${idx + 1}`,
+      name: `${ordinalLabel(list.length + 1)} Installment`,
+      amount: pAmt,
+      paidAmount: pAmt,
+      dueDate: pDate,
+      paidDate: pDate,
+      status: "Paid",
+    });
+  });
+
+  return list;
+}
+
+// Reconcile paymentHistory array when staff/admin edits the Paid total directly
+function reconcilePaymentHistoryForPaid(existingHistory, existingPaid, targetPaid, fallbackDate, actorName) {
+  const target = Math.max(0, Number(targetPaid) || 0);
+  if (target === 0) return [];
+
+  const list = Array.isArray(existingHistory)
+    ? existingHistory.filter((p) => Number(p?.amount) > 0).map((p) => ({ ...p }))
+    : [];
+  let currentSum = list.reduce((s, p) => s + Number(p.amount || 0), 0);
+
+  if (existingPaid > currentSum && list.length === 0) {
+    list.push({
+      id: genPaymentId(),
+      date: fallbackDate || todayIso(),
+      amount: existingPaid,
+      mode: "Cash",
+      remark: "Previous / Opening paid balance",
+      referenceId: "",
+      chequeNo: "",
+      bankName: "",
+      recordedBy: "System",
+      recordedAt: Date.now() - 1000,
+    });
+    currentSum = existingPaid;
+  }
+
+  if (target > currentSum) {
+    list.push({
+      id: genPaymentId(),
+      date: todayIso(),
+      amount: target - currentSum,
+      mode: "Cash",
+      remark: list.length === 0 ? "Paid fee updated" : "Paid fee adjustment",
+      referenceId: "",
+      chequeNo: "",
+      bankName: "",
+      recordedBy: actorName || "Staff",
+      recordedAt: Date.now(),
+    });
+  } else if (target < currentSum) {
+    let excess = currentSum - target;
+    for (let i = list.length - 1; i >= 0 && excess > 0; i--) {
+      const amt = Number(list[i].amount || 0);
+      if (amt <= excess) {
+        excess -= amt;
+        list.splice(i, 1);
+      } else {
+        list[i].amount = amt - excess;
+        list[i].editedBy = actorName || "Staff";
+        list[i].editedAt = Date.now();
+        excess = 0;
       }
     }
   }
 
-  return baseList.map((inst) => {
-    const instAmt = Math.max(0, Number(inst.amount) || 0);
-    const allocated = instAmt > 0 ? Math.min(instAmt, remainingToAllocate) : 0;
-    remainingToAllocate = Math.max(0, remainingToAllocate - allocated);
-
-    const isPaid = instAmt > 0 && allocated >= instAmt;
-    const isPartial = allocated > 0 && !isPaid;
-
-    return {
-      ...inst,
-      amount: instAmt,
-      paidAmount: allocated,
-      paidDate: allocated > 0 ? inst.paidDate || paymentDate || todayIso() : "",
-      status: isPaid ? "Paid" : isPartial ? "Partially Paid" : "Due",
-    };
-  });
+  return list;
 }
 
 const statusStyles = {
@@ -169,6 +222,8 @@ export default function TeacherFees() {
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [selectedCourseSlug, setSelectedCourseSlug] = useState("");
   const [totalInput, setTotalInput] = useState("");
+  const [paidInput, setPaidInput] = useState("");
+  const [editingPayment, setEditingPayment] = useState(null);
 
   // "After clicking Pay Now" state
   const [showPayNow, setShowPayNow] = useState(false);
@@ -279,6 +334,7 @@ export default function TeacherFees() {
       setSelectedStudentId("");
       setSelectedCourseSlug("");
       setTotalInput("");
+      setPaidInput("");
       setShowPayNow(false);
     }
   }, [selectedStudentId, visibleStudentIdSet]);
@@ -332,28 +388,43 @@ export default function TeacherFees() {
   const activeFee = matchingFeesForSelection[0] || null;
   const hasDuplicateFeesForSelection = matchingFeesForSelection.length > 1;
 
-  // Sync Total input whenever selected student / course / activeFee changes
+  // Sync Total & Paid inputs whenever selected student / course / activeFee changes
   useEffect(() => {
     if (!selectedStudentObj) {
       setTotalInput("");
+      setPaidInput("");
       return;
     }
     if (activeFee) {
       setTotalInput(String(Number(activeFee.totalAmount || 0)));
+      setPaidInput(String(Number(activeFee.amountPaid || 0)));
     } else {
       const { fee } = getAdmissionFeeForStudent(selectedStudentObj, activeCourseObj?.courseSlug);
       setTotalInput(String(fee || 0));
+      setPaidInput("0");
     }
-  }, [selectedStudentObj?.id, activeCourseObj?.courseSlug, activeFee?.id, activeFee?.totalAmount]);
+  }, [
+    selectedStudentObj?.id,
+    activeCourseObj?.courseSlug,
+    activeFee?.id,
+    activeFee?.totalAmount,
+    activeFee?.amountPaid,
+  ]);
 
   const numericTotal = Math.max(0, Number(totalInput) || 0);
   const numericPaid = activeFee ? Math.max(0, Number(activeFee.amountPaid || 0)) : 0;
+  const numericPaidInput = Math.max(0, Number(paidInput) || 0);
   const numericRemaining = Math.max(0, numericTotal - numericPaid);
+  const previewRemaining = Math.max(0, numericTotal - numericPaidInput);
   const isTotalModified = Boolean(
     selectedStudentObj &&
       (activeFee
         ? Number(totalInput || 0) !== Number(activeFee.totalAmount || 0)
         : Number(totalInput || 0) > 0)
+  );
+  const isPaidModified = Boolean(
+    selectedStudentObj &&
+      Number(paidInput || 0) !== (activeFee ? Number(activeFee.amountPaid || 0) : 0)
   );
 
   // Student selection handler
@@ -370,6 +441,7 @@ export default function TeacherFees() {
     if (!newStudentId) {
       setSelectedCourseSlug("");
       setTotalInput("");
+      setPaidInput("");
       return;
     }
 
@@ -401,13 +473,14 @@ export default function TeacherFees() {
     setShowPayNow(true);
   };
 
-  // Save/update Total fee without recording a payment yet
+  // Save/update Total fee (and Paid fee if also edited)
   const handleSaveTotalOnly = async () => {
     if (!selectedStudentObj) return;
-    if (numericTotal < numericPaid) {
+    const targetPaid = isPaidModified ? numericPaidInput : numericPaid;
+    if (numericTotal < targetPaid) {
       setFeedback({
         type: "error",
-        text: `Total fee (${formatINR(numericTotal)}) cannot be less than already paid amount (${formatINR(numericPaid)}).`,
+        text: `Total fee (${formatINR(numericTotal)}) cannot be less than paid amount (${formatINR(targetPaid)}).`,
       });
       return;
     }
@@ -420,37 +493,48 @@ export default function TeacherFees() {
         ? `${activeCourseObj.courseName} Course Fee`
         : `${selectedStudentObj.class || "Course"} Fee`;
 
+      const targetHistory = isPaidModified
+        ? reconcilePaymentHistoryForPaid(
+            activeFee?.paymentHistory,
+            numericPaid,
+            targetPaid,
+            activeFee?.createdAt ? new Date(activeFee.createdAt).toISOString().slice(0, 10) : todayIso(),
+            profile?.name || "Staff"
+          )
+        : Array.isArray(activeFee?.paymentHistory)
+        ? activeFee.paymentHistory
+        : [];
+
+      const updatedInstallments = buildInstallmentsFromHistory(targetHistory, targetPaid, todayIso());
+
       let savedFee = null;
       if (activeFee) {
-        const updatedInstallments = syncInstallmentsWithPaid(
-          activeFee.installments,
-          numericTotal,
-          numericPaid,
-          todayIso()
-        );
         savedFee = await updateFeeRecord(activeFee.id, {
           totalAmount: numericTotal,
+          ...(isPaidModified ? { amountPaid: targetPaid, paymentHistory: targetHistory } : {}),
           installments: updatedInstallments,
         });
       } else {
-        const updatedInstallments = syncInstallmentsWithPaid([], numericTotal, 0, todayIso());
         savedFee = await addFeeRecord({
           studentId: selectedStudentObj.id,
           term: termName,
           courseSlug: activeCourseObj?.courseSlug || selectedStudentObj.batch,
           totalAmount: numericTotal,
-          amountPaid: 0,
+          amountPaid: targetPaid,
           dueDate: `${selectedYear !== "all" ? selectedYear : new Date().getFullYear()}-12-31`,
           installments: updatedInstallments,
-          paymentHistory: [],
+          paymentHistory: targetHistory,
           academicYear:
             selectedYear !== "all" ? selectedYear : getRecordAcademicYear(selectedStudentObj),
         });
       }
 
-      if (savedFee && Number(savedFee.totalAmount) !== numericTotal) {
+      if (
+        savedFee &&
+        (Number(savedFee.totalAmount) !== numericTotal || Number(savedFee.amountPaid) !== targetPaid)
+      ) {
         throw new Error(
-          "Backend server did not save the updated Total fee (the live backend server may still be running an older deployment). Please redeploy/restart the backend server."
+          "Backend server did not save the updated fee (the live backend server may still be running an older deployment). Please redeploy/restart the backend server."
         );
       }
 
@@ -458,11 +542,101 @@ export default function TeacherFees() {
         staffId: profile?.id,
         staffName: profile?.name,
         institute: profile?.institute,
-        message: `updated total fee to ${formatINR(numericTotal)} for ${selectedStudentObj.name}`,
+        message: isPaidModified
+          ? `updated total fee to ${formatINR(numericTotal)} and paid fee to ${formatINR(targetPaid)} for ${selectedStudentObj.name}`
+          : `updated total fee to ${formatINR(numericTotal)} for ${selectedStudentObj.name}`,
       });
-      setFeedback({ type: "success", text: `Total fee updated to ${formatINR(numericTotal)} for ${selectedStudentObj.name}.` });
+      setFeedback({
+        type: "success",
+        text: isPaidModified
+          ? `Updated Total fee (${formatINR(numericTotal)}) and Paid fee (${formatINR(targetPaid)}) for ${selectedStudentObj.name}.`
+          : `Total fee updated to ${formatINR(numericTotal)} for ${selectedStudentObj.name}.`,
+      });
     } catch (err) {
       setFeedback({ type: "error", text: err.message || "Failed to update total fee." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Save/update Paid fee directly (for staff and admin)
+  const handleSavePaidOnly = async () => {
+    if (!selectedStudentObj) return;
+    if (paidInput === "" || Number(paidInput) < 0 || Number.isNaN(Number(paidInput))) {
+      setFeedback({ type: "error", text: "Please enter a valid Paid fee amount (0 or greater)." });
+      return;
+    }
+    if (numericPaidInput > numericTotal) {
+      setFeedback({
+        type: "error",
+        text: `Paid fee (${formatINR(numericPaidInput)}) cannot exceed Total fee (${formatINR(numericTotal)}). Increase Total fee first.`,
+      });
+      return;
+    }
+
+    setSaving(true);
+    setFeedback({ type: "", text: "" });
+    try {
+      const termName = isSelectedCommerce
+        ? "Annual Tuition Fees"
+        : activeCourseObj
+        ? `${activeCourseObj.courseName} Course Fee`
+        : `${selectedStudentObj.class || "Course"} Fee`;
+
+      const nextHistory = reconcilePaymentHistoryForPaid(
+        activeFee?.paymentHistory,
+        numericPaid,
+        numericPaidInput,
+        activeFee?.createdAt ? new Date(activeFee.createdAt).toISOString().slice(0, 10) : todayIso(),
+        profile?.name || "Staff"
+      );
+      const nextInstallments = buildInstallmentsFromHistory(nextHistory, numericPaidInput, todayIso());
+
+      let savedFee = null;
+      if (activeFee) {
+        savedFee = await updateFeeRecord(activeFee.id, {
+          totalAmount: numericTotal,
+          amountPaid: numericPaidInput,
+          paymentHistory: nextHistory,
+          installments: nextInstallments,
+        });
+      } else {
+        savedFee = await addFeeRecord({
+          studentId: selectedStudentObj.id,
+          term: termName,
+          courseSlug: activeCourseObj?.courseSlug || selectedStudentObj.batch,
+          totalAmount: numericTotal,
+          amountPaid: numericPaidInput,
+          dueDate: `${selectedYear !== "all" ? selectedYear : new Date().getFullYear()}-12-31`,
+          installments: nextInstallments,
+          paymentHistory: nextHistory,
+          academicYear:
+            selectedYear !== "all" ? selectedYear : getRecordAcademicYear(selectedStudentObj),
+        });
+      }
+
+      if (
+        savedFee &&
+        (Number(savedFee.amountPaid) !== numericPaidInput ||
+          Number(savedFee.totalAmount) !== numericTotal)
+      ) {
+        throw new Error(
+          "Backend server did not save the updated Paid fee (the live backend server may still be running an older deployment). Please redeploy/restart the backend server."
+        );
+      }
+
+      logActivity({
+        staffId: profile?.id,
+        staffName: profile?.name,
+        institute: profile?.institute,
+        message: `updated paid fee to ${formatINR(numericPaidInput)} (Total: ${formatINR(numericTotal)}) for ${selectedStudentObj.name}`,
+      });
+      setFeedback({
+        type: "success",
+        text: `Paid fee updated to ${formatINR(numericPaidInput)} for ${selectedStudentObj.name}.`,
+      });
+    } catch (err) {
+      setFeedback({ type: "error", text: err.message || "Failed to update paid fee." });
     } finally {
       setSaving(false);
     }
@@ -546,12 +720,7 @@ export default function TeacherFees() {
       }
 
       const nextHistory = [...existingHistory, paymentEntry];
-      const nextInstallments = syncInstallmentsWithPaid(
-        activeFee?.installments,
-        numericTotal,
-        newPaid,
-        payDate
-      );
+      const nextInstallments = buildInstallmentsFromHistory(nextHistory, newPaid, payDate);
 
       const termName = isSelectedCommerce
         ? "Annual Tuition Fees"
@@ -675,7 +844,7 @@ export default function TeacherFees() {
         ...matchingFeesForSelection.map((f) => Number(f.totalAmount) || 0),
         mergedPaid
       );
-      const syncedInst = syncInstallmentsWithPaid(primary.installments, mergedTotal, mergedPaid, todayIso());
+      const syncedInst = buildInstallmentsFromHistory(mergedHistory, mergedPaid, todayIso());
 
       await updateFeeRecord(primary.id, {
         totalAmount: mergedTotal,
@@ -719,12 +888,7 @@ export default function TeacherFees() {
           ? updatedHistory.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
           : Math.max(0, Number(feeRecord.amountPaid || 0) - Number(targetPayment?.amount || 0));
 
-      const updatedInstallments = syncInstallmentsWithPaid(
-        feeRecord.installments,
-        feeRecord.totalAmount,
-        newPaid,
-        todayIso()
-      );
+      const updatedInstallments = buildInstallmentsFromHistory(updatedHistory, newPaid, todayIso());
 
       const savedFee = await updateFeeRecord(feeRecord.id, {
         amountPaid: newPaid,
@@ -746,6 +910,136 @@ export default function TeacherFees() {
       });
     } catch (err) {
       setFeedback({ type: "error", text: "Failed to delete payment entry: " + err.message });
+    }
+  };
+
+  const handleOpenEditPayment = (row) => {
+    setFeedback({ type: "", text: "" });
+    setEditingPayment({
+      feeRecord: row.feeRecord,
+      student: row.student,
+      paymentId: row.id,
+      isLegacy: String(row.id || "").startsWith("legacy_"),
+      originalAmount: Number(row.amount || 0),
+      date: row.date && row.date !== "—" ? row.date : todayIso(),
+      amount: String(Number(row.amount || 0)),
+      mode: row.mode || "Cash",
+      remark: row.remark || "",
+      referenceId: row.referenceId || "",
+      chequeNo: row.chequeNo || "",
+      bankName: row.bankName || "",
+      error: "",
+    });
+  };
+
+  const handleSaveEditedPayment = async (e) => {
+    e.preventDefault();
+    if (!editingPayment) return;
+
+    const { feeRecord, student: owner, paymentId, isLegacy, date, amount, mode, remark, referenceId, chequeNo, bankName } =
+      editingPayment;
+    const amt = Number(amount);
+
+    if (!date) {
+      setEditingPayment((prev) => ({ ...prev, error: "Please choose a payment Date." }));
+      return;
+    }
+    if (!amt || amt <= 0) {
+      setEditingPayment((prev) => ({ ...prev, error: "Please enter a valid Amount greater than 0." }));
+      return;
+    }
+    if (mode === "Online" && !referenceId.trim()) {
+      setEditingPayment((prev) => ({ ...prev, error: "Please enter Reference ID for Online payment." }));
+      return;
+    }
+    if (mode === "Cheque" && (!chequeNo.trim() || !bankName.trim())) {
+      setEditingPayment((prev) => ({ ...prev, error: "Please enter both Cheque No and Bank Name." }));
+      return;
+    }
+
+    const existingHistory = Array.isArray(feeRecord.paymentHistory)
+      ? feeRecord.paymentHistory.map((p) => ({ ...p }))
+      : [];
+
+    let nextHistory;
+    if (isLegacy) {
+      nextHistory = [
+        ...existingHistory,
+        {
+          id: genPaymentId(),
+          date,
+          amount: amt,
+          mode,
+          remark: remark.trim(),
+          referenceId: mode === "Online" ? referenceId.trim() : "",
+          chequeNo: mode === "Cheque" ? chequeNo.trim() : "",
+          bankName: mode === "Cheque" ? bankName.trim() : "",
+          recordedBy: profile?.name || "Staff",
+          recordedAt: Date.now(),
+          editedBy: profile?.name || "Staff",
+          editedAt: Date.now(),
+        },
+      ];
+    } else {
+      nextHistory = existingHistory.map((p) =>
+        p.id === paymentId
+          ? {
+              ...p,
+              date,
+              amount: amt,
+              mode,
+              remark: remark.trim(),
+              referenceId: mode === "Online" ? referenceId.trim() : "",
+              chequeNo: mode === "Cheque" ? chequeNo.trim() : "",
+              bankName: mode === "Cheque" ? bankName.trim() : "",
+              editedBy: profile?.name || "Staff",
+              editedAt: Date.now(),
+            }
+          : p
+      );
+    }
+
+    const newPaid = nextHistory.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const feeTotal = Number(feeRecord.totalAmount || 0);
+    if (feeTotal > 0 && newPaid > feeTotal) {
+      setEditingPayment((prev) => ({
+        ...prev,
+        error: `Updated paid total (${formatINR(newPaid)}) exceeds Total fee (${formatINR(feeTotal)}). Increase Total fee first or enter a smaller amount.`,
+      }));
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const nextInstallments = buildInstallmentsFromHistory(nextHistory, newPaid, date);
+      const savedFee = await updateFeeRecord(feeRecord.id, {
+        amountPaid: newPaid,
+        paymentHistory: nextHistory,
+        installments: nextInstallments,
+      });
+
+      if (savedFee && Number(savedFee.amountPaid) !== newPaid) {
+        throw new Error(
+          "Backend server did not save the edited payment. Please redeploy/restart the backend server."
+        );
+      }
+
+      logActivity({
+        staffId: profile?.id,
+        staffName: profile?.name,
+        institute: profile?.institute,
+        message: `edited payment entry to ${formatINR(amt)} (${mode}) for ${owner?.name || "student"}`,
+      });
+
+      setEditingPayment(null);
+      setFeedback({
+        type: "success",
+        text: `Updated payment entry to ${formatINR(amt)} for ${owner?.name || "student"}.`,
+      });
+    } catch (err) {
+      setEditingPayment((prev) => ({ ...prev, error: err.message || "Failed to update payment." }));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -1119,10 +1413,28 @@ export default function TeacherFees() {
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-semibold text-text-heading">Paid</span>
-            <div className="rounded-sm border border-surface-border bg-emerald-50/50 px-3.5 py-2.5 text-sm font-bold text-status-success">
-              {selectedStudentObj ? formatINR(numericPaid) : "₹0"}
+            <div className="flex items-center justify-between">
+              <span className="text-[13px] font-semibold text-text-heading">Paid</span>
+              {isPaidModified && (
+                <button
+                  type="button"
+                  onClick={handleSavePaidOnly}
+                  disabled={saving}
+                  className="text-[11px] font-bold text-status-success hover:underline cursor-pointer"
+                >
+                  Save Paid
+                </button>
+              )}
             </div>
+            <input
+              type="number"
+              min="0"
+              disabled={!selectedStudentObj}
+              value={paidInput}
+              onChange={(e) => setPaidInput(e.target.value)}
+              placeholder="0"
+              className="rounded-sm border border-surface-border px-3.5 py-2.5 text-sm font-bold text-status-success bg-emerald-50/50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 disabled:bg-surface-soft disabled:text-text-muted"
+            />
           </div>
 
           <div className="flex flex-col gap-1.5">
@@ -1131,12 +1443,12 @@ export default function TeacherFees() {
               className={`rounded-sm border px-3.5 py-2.5 text-sm font-bold ${
                 !selectedStudentObj
                   ? "border-surface-border bg-surface-soft text-text-muted"
-                  : numericRemaining > 0
+                  : previewRemaining > 0
                   ? "border-red-200 bg-red-50 text-primary-red"
                   : "border-emerald-200 bg-emerald-50 text-status-success"
               }`}
             >
-              {selectedStudentObj ? formatINR(numericRemaining) : "₹0"}
+              {selectedStudentObj ? formatINR(previewRemaining) : "₹0"}
             </div>
           </div>
         </div>
@@ -1439,7 +1751,14 @@ export default function TeacherFees() {
                       {row.recordedBy || "Staff"}
                     </td>
                     <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                      {row.canDelete ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditPayment(row)}
+                        className="text-xs font-semibold text-brand-blue hover:underline mr-3 cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      {row.canDelete && (
                         <button
                           type="button"
                           onClick={() => handleDeletePaymentEntry(row.feeRecord, row.id)}
@@ -1447,8 +1766,6 @@ export default function TeacherFees() {
                         >
                           Remove
                         </button>
-                      ) : (
-                        <span className="text-[11px] text-text-muted">—</span>
                       )}
                     </td>
                   </tr>
@@ -1611,6 +1928,149 @@ export default function TeacherFees() {
           </div>
         </div>
       </div>
+      {/* Edit Payment Modal (Staff & Admin) */}
+      {editingPayment && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-elevated max-w-lg w-full p-6 border border-surface-border flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-2 border-b border-surface-border pb-3">
+              <div>
+                <h3 className="font-heading font-bold text-lg text-text-heading">
+                  Edit Paid Fee Entry
+                </h3>
+                <p className="text-xs text-text-muted">
+                  {editingPayment.student?.name || "Student"} &bull; {editingPayment.feeRecord?.term || "Fee"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingPayment(null)}
+                className="text-sm font-bold text-text-muted hover:text-text-heading px-2 py-1 rounded hover:bg-surface-soft"
+              >
+                ✕
+              </button>
+            </div>
+
+            {editingPayment.error && (
+              <div className="px-3 py-2 rounded-md bg-red-50 border border-red-200 text-primary-red text-xs font-medium">
+                ⚠️ {editingPayment.error}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEditedPayment} className="flex flex-col gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-text-heading">Date *</span>
+                  <input
+                    type="date"
+                    required
+                    value={editingPayment.date}
+                    onChange={(e) =>
+                      setEditingPayment((prev) => ({ ...prev, date: e.target.value, error: "" }))
+                    }
+                    className="rounded-sm border border-surface-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-text-heading">Amount (₹) *</span>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={editingPayment.amount}
+                    onChange={(e) =>
+                      setEditingPayment((prev) => ({ ...prev, amount: e.target.value, error: "" }))
+                    }
+                    className="rounded-sm border border-surface-border px-3 py-2 text-sm font-bold text-text-heading focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-text-heading">Mode *</span>
+                  <select
+                    value={editingPayment.mode}
+                    onChange={(e) =>
+                      setEditingPayment((prev) => ({ ...prev, mode: e.target.value, error: "" }))
+                    }
+                    className="rounded-sm border border-surface-border px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                  >
+                    <option value="Cash">Cash</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="Online">Online</option>
+                  </select>
+                </label>
+              </div>
+
+              {editingPayment.mode === "Online" && (
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-semibold text-text-heading">Reference ID *</span>
+                  <input
+                    type="text"
+                    required
+                    value={editingPayment.referenceId}
+                    onChange={(e) =>
+                      setEditingPayment((prev) => ({ ...prev, referenceId: e.target.value, error: "" }))
+                    }
+                    placeholder="UPI / Transaction Reference ID"
+                    className="rounded-sm border border-surface-border px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                  />
+                </label>
+              )}
+
+              {editingPayment.mode === "Cheque" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs font-semibold text-text-heading">Cheque No *</span>
+                    <input
+                      type="text"
+                      required
+                      value={editingPayment.chequeNo}
+                      onChange={(e) =>
+                        setEditingPayment((prev) => ({ ...prev, chequeNo: e.target.value, error: "" }))
+                      }
+                      className="rounded-sm border border-surface-border px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-xs font-semibold text-text-heading">Bank Name *</span>
+                    <input
+                      type="text"
+                      required
+                      value={editingPayment.bankName}
+                      onChange={(e) =>
+                        setEditingPayment((prev) => ({ ...prev, bankName: e.target.value, error: "" }))
+                      }
+                      className="rounded-sm border border-surface-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold text-text-heading">Remark</span>
+                <input
+                  type="text"
+                  value={editingPayment.remark}
+                  onChange={(e) =>
+                    setEditingPayment((prev) => ({ ...prev, remark: e.target.value }))
+                  }
+                  placeholder="Optional note or remark"
+                  className="rounded-sm border border-surface-border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-red/30"
+                />
+              </label>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-surface-border">
+                <Button type="button" variant="outline" onClick={() => setEditingPayment(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" disabled={saving}>
+                  {saving ? "Saving..." : "Save Changes"}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

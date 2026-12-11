@@ -27,6 +27,8 @@ import {
   suggestNextRollNumber,
   recordActivityLog,
   getClassLabel,
+  buildPaidInstallments,
+  buildInitialInstallments,
 } from "../utils/helpers.js";
 
 function isAdminActivityEntry(entry, users = []) {
@@ -422,7 +424,6 @@ router.post("/admissions/:id/finalize", staffOrAdmin, async (req, res) => {
     const existingFee = await Fee.findOne({ studentId: studentRecordId });
     if (!existingFee) {
       const feeAmount = Number(totalFee) || (institute === "commerce" ? 22000 : 25000);
-      const half = Math.round(feeAmount / 2);
       await Fee.create({
         id: genId(),
         studentId: studentRecordId,
@@ -430,25 +431,9 @@ router.post("/admissions/:id/finalize", staffOrAdmin, async (req, res) => {
         totalAmount: feeAmount,
         amountPaid: 0,
         dueDate: "2026-11-30",
-        notes: `Enrolled via Application #${reg.applicationNumber}. Payable in 2 installments.`,
-        installments: [
-          {
-            id: "inst-1",
-            name: "1st Installment",
-            amount: half,
-            paidAmount: 0,
-            dueDate: "2026-11-15",
-            status: "Due",
-          },
-          {
-            id: "inst-2",
-            name: "2nd Installment",
-            amount: feeAmount - half,
-            paidAmount: 0,
-            dueDate: "2027-01-15",
-            status: "Due",
-          },
-        ],
+        notes: `Enrolled via Application #${reg.applicationNumber}.`,
+        installments: [],
+        paymentHistory: [],
         createdAt: Date.now(),
       });
     }
@@ -587,7 +572,6 @@ router.post("/admissions/walk-in", staffOrAdmin, async (req, res) => {
       });
 
       const feeAmount = Number(data.totalFee) || (isComp ? 25000 : 22000);
-      const half = Math.round(feeAmount / 2);
       await Fee.create({
         id: genId(),
         studentId: studentRecordId,
@@ -596,24 +580,8 @@ router.post("/admissions/walk-in", staffOrAdmin, async (req, res) => {
         amountPaid: 0,
         dueDate: "2026-11-30",
         notes: `Walk-in Admission #${applicationNumber}. Enrolled by ${data.staffName || "Staff"}.`,
-        installments: [
-          {
-            id: "inst-1",
-            name: "1st Installment",
-            amount: half,
-            paidAmount: 0,
-            dueDate: "2026-11-15",
-            status: "Due",
-          },
-          {
-            id: "inst-2",
-            name: "2nd Installment",
-            amount: feeAmount - half,
-            paidAmount: 0,
-            dueDate: "2027-01-15",
-            status: "Due",
-          },
-        ],
+        installments: [],
+        paymentHistory: [],
         createdAt: Date.now(),
       });
     }
@@ -828,9 +796,6 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
     for (const c of coursesToBill) {
       const feeTotal = Number(c.fee) || 0;
       const feePaid = Number(c.paidFee) || 0;
-      const halfFee = Math.round(feeTotal / 2);
-      const inst1Paid = Math.min(halfFee, feePaid);
-      const inst2Paid = Math.max(0, feePaid - halfFee);
       const paymentDateStr = data.feesDate || data.admissionDate || new Date().toISOString().slice(0, 10);
       const initialHistory =
         feePaid > 0
@@ -846,6 +811,7 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
               },
             ]
           : [];
+      const initialInstallments = buildInitialInstallments(feePaid, paymentDateStr);
 
       const matchingExistingFee = isComp
         ? existingStudentFees.find(
@@ -866,6 +832,9 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
         if (feePaid > 0 && Number(matchingExistingFee.amountPaid || 0) === 0) {
           feeUpdates.amountPaid = feePaid;
           feeUpdates.paymentHistory = initialHistory;
+          feeUpdates.installments = initialInstallments;
+        } else if (Number(matchingExistingFee.amountPaid || 0) === 0) {
+          feeUpdates.installments = [];
         }
         await Fee.findOneAndUpdate(
           { id: matchingExistingFee.id },
@@ -884,31 +853,7 @@ router.post("/admitted-students", staffOrAdmin, async (req, res) => {
           dueDate: data.feesDate || `${academicYear}-12-31`,
           notes: `Official Admission Form #${data.formNo || rollNumber}.`,
           paymentHistory: initialHistory,
-          installments: [
-            {
-              id: "inst-1",
-              name: "1st Installment",
-              amount: halfFee,
-              paidAmount: inst1Paid,
-              dueDate: `${academicYear}-11-30`,
-              paidDate: inst1Paid > 0 ? paymentDateStr : "",
-              status: inst1Paid >= halfFee && halfFee > 0 ? "Paid" : inst1Paid > 0 ? "Partially Paid" : "Due",
-            },
-            {
-              id: "inst-2",
-              name: "2nd Installment",
-              amount: Math.max(0, feeTotal - halfFee),
-              paidAmount: inst2Paid,
-              dueDate: `${Number(academicYear) + 1}-01-31`,
-              paidDate: inst2Paid > 0 ? paymentDateStr : "",
-              status:
-                inst2Paid >= Math.max(0, feeTotal - halfFee) && feeTotal - halfFee > 0
-                  ? "Paid"
-                  : inst2Paid > 0
-                  ? "Partially Paid"
-                  : "Due",
-            },
-          ],
+          installments: initialInstallments,
           createdAt: Date.now(),
         });
       }
@@ -1180,6 +1125,75 @@ router.delete("/results", staffOrAdmin, async (_req, res) => {
 // ------------------------------------------------------------------------------
 // 8. FEES & INSTALLMENTS
 // ------------------------------------------------------------------------------
+async function syncStudentFeeSummary(studentId) {
+  if (!studentId) return null;
+  try {
+    const st = await Student.findOne({
+      $or: [{ id: studentId }, { uid: studentId }, { studentId }, { rollNumber: studentId }],
+    });
+    if (!st) return null;
+
+    const idCandidates = Array.from(
+      new Set([st.id, st.uid, st.studentId, st.rollNumber].filter(Boolean))
+    );
+    const studentFees = await Fee.find({ studentId: { $in: idCandidates } });
+    const totalFeesAll = studentFees.reduce((s, f) => s + (Number(f.totalAmount) || 0), 0);
+    const totalPaidAll = studentFees.reduce((s, f) => s + (Number(f.amountPaid) || 0), 0);
+
+    const updates = {
+      courseTotalFees: totalFeesAll,
+      paidFees: totalPaidAll,
+    };
+
+    if (Array.isArray(st.courses) && st.courses.length > 0) {
+      updates.courses = st.courses.map((c) => {
+        const matchedFee =
+          studentFees.find(
+            (f) =>
+              (c.courseSlug && f.courseSlug === c.courseSlug) ||
+              (c.courseName &&
+                (f.term || "").toLowerCase().includes(String(c.courseName).toLowerCase()))
+          ) || (st.courses.length === 1 && studentFees.length === 1 ? studentFees[0] : null);
+        if (!matchedFee) return c;
+        return {
+          ...c,
+          fee: Number(matchedFee.totalAmount) || 0,
+          paidFee: Number(matchedFee.amountPaid) || 0,
+        };
+      });
+    }
+
+    const updatedStudent = await Student.findOneAndUpdate(
+      { id: st.id },
+      { $set: updates },
+      { new: true }
+    );
+
+    await AdmittedStudent.updateMany(
+      {
+        $or: [
+          { studentRecordId: st.id },
+          ...(st.rollNumber ? [{ rollNumber: st.rollNumber }] : []),
+        ],
+      },
+      {
+        $set: {
+          courseTotalFees: totalFeesAll,
+          paidFees: totalPaidAll,
+          totalFee: totalFeesAll,
+          paidFee: totalPaidAll,
+          ...(updates.courses ? { courses: updates.courses } : {}),
+        },
+      }
+    );
+
+    return updatedStudent ? updatedStudent.toJSON() : null;
+  } catch (err) {
+    console.warn("Student fee summary sync warning:", err.message);
+    return null;
+  }
+}
+
 router.post("/fees", staffOrAdmin, async (req, res) => {
   try {
     const {
@@ -1190,7 +1204,7 @@ router.post("/fees", staffOrAdmin, async (req, res) => {
       amountPaid,
       dueDate,
       notes = "",
-      installments = [],
+      installments,
       paymentHistory = [],
       academicYear,
     } = req.body || {};
@@ -1226,31 +1240,41 @@ router.post("/fees", staffOrAdmin, async (req, res) => {
     }
 
     const fallbackDueDate = dueDate || `${academicYear || new Date().getFullYear()}-12-31`;
+    const cleanPaid = Math.max(0, Number(amountPaid || 0));
+    const cleanHistory = Array.isArray(paymentHistory) ? paymentHistory : [];
+    const normalizedInstallments = Array.isArray(installments)
+      ? installments.filter((inst) => Number(inst?.paidAmount || 0) > 0)
+      : buildPaidInstallments({
+          amountPaid: cleanPaid,
+          paymentHistory: cleanHistory,
+          fallbackDate: fallbackDueDate,
+        });
 
     if (existing) {
       const updateFields = {
         studentId: normalizedStudentId,
         term: finalTerm,
         totalAmount: Number(totalAmount || 0),
-        amountPaid: Number(amountPaid || 0),
+        amountPaid: cleanPaid,
         dueDate: dueDate || existing.dueDate || fallbackDueDate,
         updatedAt: Date.now(),
       };
       if (courseSlug) updateFields.courseSlug = courseSlug;
       if (academicYear) updateFields.academicYear = academicYear;
       if (notes !== undefined && notes !== "") updateFields.notes = notes;
-      if (Array.isArray(installments) && installments.length > 0) {
-        updateFields.installments = installments;
+      if (Array.isArray(installments)) {
+        updateFields.installments = normalizedInstallments;
       }
-      if (Array.isArray(paymentHistory) && paymentHistory.length > 0) {
-        updateFields.paymentHistory = paymentHistory;
+      if (Array.isArray(req.body?.paymentHistory)) {
+        updateFields.paymentHistory = cleanHistory;
       }
       const updated = await Fee.findOneAndUpdate(
         { id: existing.id },
         { $set: updateFields },
         { new: true }
       );
-      return res.json({ fee: updated.toJSON() });
+      const updatedStudent = await syncStudentFeeSummary(normalizedStudentId);
+      return res.json({ fee: updated.toJSON(), student: updatedStudent });
     }
 
     const created = await Fee.create({
@@ -1260,14 +1284,15 @@ router.post("/fees", staffOrAdmin, async (req, res) => {
       ...(courseSlug ? { courseSlug } : {}),
       ...(academicYear ? { academicYear } : {}),
       totalAmount: Number(totalAmount || 0),
-      amountPaid: Number(amountPaid || 0),
+      amountPaid: cleanPaid,
       dueDate: fallbackDueDate,
       notes,
-      ...(Array.isArray(installments) && installments.length > 0 ? { installments } : {}),
-      paymentHistory: Array.isArray(paymentHistory) ? paymentHistory : [],
+      installments: normalizedInstallments,
+      paymentHistory: cleanHistory,
       createdAt: Date.now(),
     });
-    res.status(201).json({ fee: created.toJSON() });
+    const updatedStudent = await syncStudentFeeSummary(normalizedStudentId);
+    res.status(201).json({ fee: created.toJSON(), student: updatedStudent });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1282,7 +1307,12 @@ router.put("/fees/:id", staffOrAdmin, async (req, res) => {
     delete safeUpdates._id;
     delete safeUpdates.__v;
     if (safeUpdates.totalAmount !== undefined) safeUpdates.totalAmount = Number(safeUpdates.totalAmount);
-    if (safeUpdates.amountPaid !== undefined) safeUpdates.amountPaid = Number(safeUpdates.amountPaid);
+    if (safeUpdates.amountPaid !== undefined) safeUpdates.amountPaid = Math.max(0, Number(safeUpdates.amountPaid));
+    if (Array.isArray(safeUpdates.installments)) {
+      safeUpdates.installments = safeUpdates.installments.filter(
+        (inst) => Number(inst?.paidAmount || 0) > 0
+      );
+    }
     safeUpdates.updatedAt = Date.now();
 
     const updated = await Fee.findOneAndUpdate(
@@ -1291,7 +1321,8 @@ router.put("/fees/:id", staffOrAdmin, async (req, res) => {
       { new: true }
     );
     if (!updated) return res.status(404).json({ error: "Fee record not found." });
-    res.json({ fee: updated.toJSON() });
+    const updatedStudent = await syncStudentFeeSummary(updated.studentId);
+    res.json({ fee: updated.toJSON(), student: updatedStudent });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1299,8 +1330,10 @@ router.put("/fees/:id", staffOrAdmin, async (req, res) => {
 
 router.delete("/fees/:id", staffOrAdmin, async (req, res) => {
   try {
+    const existing = await Fee.findOne({ id: req.params.id });
     await Fee.deleteOne({ id: req.params.id });
-    res.json({ ok: true });
+    const updatedStudent = existing ? await syncStudentFeeSummary(existing.studentId) : null;
+    res.json({ ok: true, student: updatedStudent });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

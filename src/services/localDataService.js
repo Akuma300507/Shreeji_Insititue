@@ -1527,47 +1527,103 @@ export function watchAllFees(callback) {
   );
 }
 
-export function getFeeInstallments(fee) {
-  if (Array.isArray(fee.installments) && fee.installments.length > 0) {
-    return fee.installments;
+function ordinalLabel(n) {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
   }
-  const total = Number(fee.totalAmount) || 0;
-  const paid = Number(fee.amountPaid) || 0;
-  const half = Math.round(total / 2);
-  const inst1Paid = Math.min(half, paid);
-  const inst2Paid = Math.max(0, paid - half);
+}
+
+function buildInitialInstallmentsLocal(paidAmt, paymentDateStr) {
+  const paid = Math.max(0, Number(paidAmt) || 0);
+  if (paid <= 0) return [];
+  const dStr = paymentDateStr || new Date().toISOString().slice(0, 10);
   return [
     {
       id: "inst-1",
-      name: "1st Installment",
-      amount: half,
-      paidAmount: inst1Paid,
-      dueDate: fee.dueDate || "",
-      paidDate: inst1Paid >= half ? "2026-06-15" : "",
-      status:
-        inst1Paid >= half
-          ? "Paid"
-          : inst1Paid > 0
-          ? "Partially Paid"
-          : fee.dueDate && new Date(fee.dueDate) < new Date()
-          ? "Overdue"
-          : "Due",
-    },
-    {
-      id: "inst-2",
-      name: "2nd Installment",
-      amount: total - half,
-      paidAmount: inst2Paid,
-      dueDate: fee.dueDate || "",
-      paidDate: inst2Paid >= total - half ? "2026-09-15" : "",
-      status:
-        inst2Paid >= total - half
-          ? "Paid"
-          : inst2Paid > 0
-          ? "Partially Paid"
-          : "Due",
+      name: "1st Installment (At Admission)",
+      amount: paid,
+      paidAmount: paid,
+      dueDate: dStr,
+      paidDate: dStr,
+      status: "Paid",
     },
   ];
+}
+
+export function getFeeInstallments(fee) {
+  if (!fee) return [];
+  const totalPaid = Math.max(0, Number(fee.amountPaid || 0));
+  const validHistory = Array.isArray(fee.paymentHistory)
+    ? fee.paymentHistory.filter((p) => Number(p?.amount) > 0)
+    : [];
+
+  if (validHistory.length > 0) {
+    const list = [];
+    const histSum = validHistory.reduce((s, p) => s + Number(p.amount), 0);
+    const unaccounted = Math.max(0, totalPaid - histSum);
+    const fallbackDate = fee.dueDate || new Date().toISOString().slice(0, 10);
+
+    if (unaccounted > 0) {
+      list.push({
+        id: "inst-opening",
+        name: `${ordinalLabel(list.length + 1)} Installment`,
+        amount: unaccounted,
+        paidAmount: unaccounted,
+        dueDate: fallbackDate,
+        paidDate: fallbackDate,
+        status: "Paid",
+      });
+    }
+
+    validHistory.forEach((p, idx) => {
+      const pAmt = Number(p.amount);
+      const pDate = p.date || fallbackDate;
+      list.push({
+        id: p.id || `inst-${idx + 1}`,
+        name: `${ordinalLabel(list.length + 1)} Installment`,
+        amount: pAmt,
+        paidAmount: pAmt,
+        dueDate: pDate,
+        paidDate: pDate,
+        status: "Paid",
+      });
+    });
+
+    return list;
+  }
+
+  // Legacy records without paymentHistory: never show auto-generated 0-paid installments
+  if (Array.isArray(fee.installments) && fee.installments.length > 0) {
+    const paidOnly = fee.installments.filter((inst) => Number(inst?.paidAmount || 0) > 0);
+    if (paidOnly.length > 0) {
+      return paidOnly;
+    }
+  }
+
+  if (totalPaid > 0) {
+    return [
+      {
+        id: "inst-1",
+        name: "1st Installment",
+        amount: totalPaid,
+        paidAmount: totalPaid,
+        dueDate: fee.dueDate || "",
+        paidDate: "",
+        status: "Paid",
+      },
+    ];
+  }
+
+  return [];
 }
 
 export function getStudentCourses(student) {
@@ -1602,7 +1658,7 @@ export async function addFeeRecord({
   academicYear,
 }) {
   if (isBackendActive()) {
-    const { fee } = await apiPost("/fees", {
+    const res = await apiPost("/fees", {
       studentId,
       term,
       courseSlug,
@@ -1614,9 +1670,16 @@ export async function addFeeRecord({
       paymentHistory,
       academicYear,
     });
+    const fee = res.fee;
     const all = readAll("fees").filter((f) => f.id !== fee.id);
     all.push(fee);
     writeAll("fees", all);
+    if (res.student) {
+      const updatedStudents = readAll("students").map((s) =>
+        s.id === res.student.id ? res.student : s
+      );
+      writeAll("students", updatedStudents);
+    }
     return fee;
   }
   const all = readAll("fees");
@@ -1655,11 +1718,12 @@ export async function addFeeRecord({
       amountPaid: Number(amountPaid || 0),
       dueDate: dueDate || all[existingIdx].dueDate,
       notes: notes || all[existingIdx].notes,
-      installments: installments && installments.length > 0 ? installments : all[existingIdx].installments,
-      paymentHistory:
-        paymentHistory && paymentHistory.length > 0
-          ? paymentHistory
-          : all[existingIdx].paymentHistory,
+      installments: Array.isArray(installments)
+        ? installments.filter((inst) => Number(inst?.paidAmount || 0) > 0)
+        : all[existingIdx].installments,
+      paymentHistory: Array.isArray(paymentHistory)
+        ? paymentHistory
+        : all[existingIdx].paymentHistory,
     };
     writeAll("fees", all);
     return Promise.resolve(all[existingIdx]);
@@ -1675,7 +1739,9 @@ export async function addFeeRecord({
     amountPaid: Number(amountPaid || 0),
     dueDate,
     notes,
-    installments: installments && installments.length > 0 ? installments : undefined,
+    installments: Array.isArray(installments)
+      ? installments.filter((inst) => Number(inst?.paidAmount || 0) > 0)
+      : [],
     paymentHistory: Array.isArray(paymentHistory) ? paymentHistory : [],
     createdAt: Date.now(),
   };
@@ -1691,12 +1757,19 @@ export async function updateFeeRecord(id, data) {
   delete safeData.id;
 
   if (isBackendActive()) {
-    const { fee } = await apiPut(`/fees/${encodeURIComponent(id)}`, safeData);
+    const res = await apiPut(`/fees/${encodeURIComponent(id)}`, safeData);
+    const fee = res.fee;
     const currentFees = readAll("fees");
     const nextFees = currentFees.some((f) => f.id === id)
       ? currentFees.map((f) => (f.id === id ? fee : f))
       : [...currentFees, fee];
     writeAll("fees", nextFees);
+    if (res.student) {
+      const updatedStudents = readAll("students").map((s) =>
+        s.id === res.student.id ? res.student : s
+      );
+      writeAll("students", updatedStudents);
+    }
     return fee;
   }
   const students = readAll("students");
@@ -1729,8 +1802,14 @@ export async function updateFeeRecord(id, data) {
 
 export async function deleteFeeRecord(id) {
   if (isBackendActive()) {
-    await apiDelete(`/fees/${encodeURIComponent(id)}`);
+    const res = await apiDelete(`/fees/${encodeURIComponent(id)}`);
     writeAll("fees", readAll("fees").filter((f) => f.id !== id));
+    if (res?.student) {
+      const updatedStudents = readAll("students").map((s) =>
+        s.id === res.student.id ? res.student : s
+      );
+      writeAll("students", updatedStudents);
+    }
     return;
   }
   writeAll("fees", readAll("fees").filter((f) => f.id !== id));
@@ -2289,7 +2368,6 @@ export async function addAdmissionRegistration(data) {
 
   // 5. Create Initial Fee Record in `fees`
   const feeTotal = Number(data.totalFee) || (isComp ? 25000 : 22000);
-  const halfFee = Math.round(feeTotal / 2);
   const fees = readAll("fees");
   fees.push({
     id: genId(),
@@ -2301,24 +2379,8 @@ export async function addAdmissionRegistration(data) {
     amountPaid: 0,
     dueDate: `${academicYear}-12-31`,
     notes: `Registered online via Application #${appNumber}. Roll No: ${assignedRoll}.`,
-    installments: [
-      {
-        id: "inst-1",
-        name: "1st Installment",
-        amount: halfFee,
-        paidAmount: 0,
-        dueDate: `${academicYear}-11-30`,
-        status: "Due",
-      },
-      {
-        id: "inst-2",
-        name: "2nd Installment",
-        amount: feeTotal - halfFee,
-        paidAmount: 0,
-        dueDate: `${Number(academicYear) + 1}-01-31`,
-        status: "Due",
-      },
-    ],
+    installments: [],
+    paymentHistory: [],
     createdAt: Date.now(),
   });
   writeAll("fees", fees);
@@ -2616,7 +2678,6 @@ export async function finalizeAdmission({
 
   // 3. Create Initial Fee Record
   const feeAmount = Number(totalFee) || (institute === "commerce" ? 22000 : 25000);
-  const half = Math.round(feeAmount / 2);
   const fees = readAll("fees");
   const existingFeeIdx = fees.findIndex((f) => f.studentId === studentRecordId);
   if (existingFeeIdx === -1) {
@@ -2627,25 +2688,9 @@ export async function finalizeAdmission({
       totalAmount: feeAmount,
       amountPaid: 0,
       dueDate: "2026-11-30",
-      notes: `Enrolled via Application #${reg.applicationNumber}. Payable in 2 installments.`,
-      installments: [
-        {
-          id: "inst-1",
-          name: "1st Installment",
-          amount: half,
-          paidAmount: 0,
-          dueDate: "2026-11-15",
-          status: "Due",
-        },
-        {
-          id: "inst-2",
-          name: "2nd Installment",
-          amount: feeAmount - half,
-          paidAmount: 0,
-          dueDate: "2027-01-15",
-          status: "Due",
-        },
-      ],
+      notes: `Enrolled via Application #${reg.applicationNumber}.`,
+      installments: [],
+      paymentHistory: [],
       createdAt: Date.now(),
     });
     writeAll("fees", fees);
@@ -2783,7 +2828,6 @@ export async function createAdmissionAndEnrollStudent(data) {
 
     // 3. Create initial fee record
     const feeAmount = Number(data.totalFee) || (isComp ? 25000 : 22000);
-    const half = Math.round(feeAmount / 2);
     const fees = readAll("fees");
     fees.push({
       id: genId(),
@@ -2793,24 +2837,8 @@ export async function createAdmissionAndEnrollStudent(data) {
       amountPaid: 0,
       dueDate: "2026-11-30",
       notes: `Walk-in Admission #${applicationNumber}. Enrolled by ${data.staffName || "Staff"}.`,
-      installments: [
-        {
-          id: "inst-1",
-          name: "1st Installment",
-          amount: half,
-          paidAmount: 0,
-          dueDate: "2026-11-15",
-          status: "Due",
-        },
-        {
-          id: "inst-2",
-          name: "2nd Installment",
-          amount: feeAmount - half,
-          paidAmount: 0,
-          dueDate: "2027-01-15",
-          status: "Due",
-        },
-      ],
+      installments: [],
+      paymentHistory: [],
       createdAt: Date.now(),
     });
     writeAll("fees", fees);
@@ -3087,29 +3115,7 @@ export async function addAdmittedStudent(data) {
           ]
         : [];
 
-      const cInstallments = [];
-      if (cPaid > 0) {
-        cInstallments.push({
-          id: `inst-${idx + 1}-1`,
-          name: "1st Installment (At Admission)",
-          amount: cPaid,
-          paidAmount: cPaid,
-          dueDate: paymentDateStr,
-          paidDate: paymentDateStr,
-          status: cPaid >= cFee ? "Paid" : "Partially Paid",
-        });
-      }
-      if (cFee > cPaid) {
-        cInstallments.push({
-          id: `inst-${idx + 1}-2`,
-          name: cPaid > 0 ? "2nd Installment" : "1st Installment",
-          amount: cFee - cPaid,
-          paidAmount: 0,
-          dueDate: `${academicYear}-12-31`,
-          paidDate: "",
-          status: "Due",
-        });
-      }
+      const cInstallments = buildInitialInstallmentsLocal(cPaid, paymentDateStr);
 
       const existingFeeIdx = fees.findIndex(
         (ef) =>
@@ -3169,28 +3175,7 @@ export async function addAdmittedStudent(data) {
         ]
       : [];
 
-    const feeInstallments = [
-      {
-        id: "inst-1",
-        name: "1st Installment (At Admission)",
-        amount: paidAmt,
-        paidAmount: paidAmt,
-        dueDate: paymentDateStr,
-        paidDate: paymentDateStr,
-        status: paidAmt >= totalAmt && totalAmt > 0 ? "Paid" : "Partially Paid",
-      },
-    ];
-    if (totalAmt > paidAmt) {
-      feeInstallments.push({
-        id: "inst-2",
-        name: paidAmt > 0 ? "2nd Installment" : "1st Installment",
-        amount: totalAmt - paidAmt,
-        paidAmount: 0,
-        dueDate: `${academicYear}-12-31`,
-        paidDate: "",
-        status: "Due",
-      });
-    }
+    const feeInstallments = buildInitialInstallmentsLocal(paidAmt, paymentDateStr);
 
     const existingFeeIdx = fees.findIndex((ef) => ef.studentId === studentRecordId);
     if (existingFeeIdx !== -1) {

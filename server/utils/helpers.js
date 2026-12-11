@@ -178,3 +178,83 @@ export function cleanDoc(doc) {
   if (!doc) return null;
   return typeof doc.toJSON === "function" ? doc.toJSON() : doc;
 }
+
+export function ordinalLabel(n) {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
+export function buildPaidInstallments({
+  amountPaid = 0,
+  paymentHistory = [],
+  fallbackDate = "",
+} = {}) {
+  const paidNum = Math.max(0, Number(amountPaid) || 0);
+  const validHistory = Array.isArray(paymentHistory)
+    ? paymentHistory.filter((p) => Number(p?.amount) > 0)
+    : [];
+
+  if (paidNum <= 0 && validHistory.length === 0) {
+    return [];
+  }
+
+  const list = [];
+  const histSum = validHistory.reduce((s, p) => s + Number(p.amount), 0);
+  const unaccounted = Math.max(0, paidNum - histSum);
+  const effectiveDate = fallbackDate || new Date().toISOString().slice(0, 10);
+
+  if (unaccounted > 0) {
+    list.push({
+      id: "inst-opening",
+      name: `${ordinalLabel(list.length + 1)} Installment`,
+      amount: unaccounted,
+      paidAmount: unaccounted,
+      dueDate: effectiveDate,
+      paidDate: effectiveDate,
+      status: "Paid",
+    });
+  }
+
+  validHistory.forEach((p, idx) => {
+    const pAmt = Number(p.amount);
+    const pDate = p.date || effectiveDate;
+    list.push({
+      id: p.id || `inst-${idx + 1}`,
+      name: `${ordinalLabel(list.length + 1)} Installment`,
+      amount: pAmt,
+      paidAmount: pAmt,
+      dueDate: pDate,
+      paidDate: pDate,
+      status: "Paid",
+    });
+  });
+
+  return list;
+}
+
+export function buildInitialInstallments(paidAmount = 0, paymentDate = "") {
+  const paid = Math.max(0, Number(paidAmount) || 0);
+  if (paid <= 0) return [];
+  const dateStr = paymentDate || new Date().toISOString().slice(0, 10);
+  return [
+    {
+      id: "inst-1",
+      name: "1st Installment (At Admission)",
+      amount: paid,
+      paidAmount: paid,
+      dueDate: dateStr,
+      paidDate: dateStr,
+      status: "Paid",
+    },
+  ];
+}
