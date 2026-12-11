@@ -1,36 +1,55 @@
 import React, { useEffect, useRef, useState } from "react";
-import { motion, useInView, animate } from "framer-motion";
+import { motion, useInView, animate, useReducedMotion } from "framer-motion";
 
 /**
  * Renders a number that counts up from 0 once it scrolls into view.
- * Pass the target as a string like "12,000+", "96%", "25+" — it extracts
- * the numeric part, animates that, and re-appends the original prefix/suffix.
+ * Supports integers ("12,000+", "98%") and decimals ("4.9/5").
  */
 export default function AnimatedCounter({ value, duration = 1.4, className = "" }) {
   const ref = useRef(null);
-  const inView = useInView(ref, { once: true, amount: 0.5 });
-  const [display, setDisplay] = useState("0");
+  const inView = useInView(ref, { once: true, amount: 0.4 });
+  const reduce = useReducedMotion();
 
-  const match = String(value).match(/^([^\d]*)([\d,]+)(.*)$/);
+  const strVal = String(value ?? "0");
+  const match = strVal.match(/^([^\d]*)([\d,]+(?:\.\d+)?)(.*)$/);
   const prefix = match ? match[1] : "";
-  const numeric = match ? parseInt(match[2].replace(/,/g, ""), 10) : 0;
+  const rawNumStr = match ? match[2].replace(/,/g, "") : "0";
+  const decimals = rawNumStr.includes(".") ? rawNumStr.split(".")[1].length : 0;
+  const numeric = match ? parseFloat(rawNumStr) : 0;
   const suffix = match ? match[3] : "";
 
+  const formatNum = (n) =>
+    decimals > 0
+      ? n.toFixed(decimals)
+      : Math.round(n).toLocaleString();
+
+  const [display, setDisplay] = useState(() => (reduce ? formatNum(numeric) : "0"));
+
   useEffect(() => {
+    if (reduce) {
+      setDisplay(formatNum(numeric));
+      return;
+    }
     if (!inView) return;
     const controls = animate(0, numeric, {
       duration,
       ease: [0.22, 1, 0.36, 1],
-      onUpdate: (v) => setDisplay(Math.round(v).toLocaleString()),
+      onUpdate: (v) => setDisplay(formatNum(v)),
     });
     return () => controls.stop();
-  }, [inView, numeric, duration]);
+  }, [inView, numeric, duration, reduce, decimals]);
 
   return (
     <motion.span ref={ref} className={className}>
-      {prefix}
-      {display}
-      {suffix}
+      {match ? (
+        <>
+          {prefix}
+          {display}
+          {suffix}
+        </>
+      ) : (
+        strVal
+      )}
     </motion.span>
   );
 }

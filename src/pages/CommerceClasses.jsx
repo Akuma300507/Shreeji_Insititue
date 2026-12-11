@@ -2,15 +2,15 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Navbar from "../components/Navbar.jsx";
+import PageHero from "../components/PageHero.jsx";
 import Button from "../components/Button.jsx";
-import Reveal from "../components/Reveal.jsx";
+import Reveal, { TextReveal } from "../components/Reveal.jsx";
 import { Stagger, StaggerItem } from "../components/Stagger.jsx";
 import AnimatedCounter from "../components/AnimatedCounter.jsx";
 import PageTransition from "../components/PageTransition.jsx";
 import {
   commerceBatches,
   commerceSubjectFaculty,
-  boardResultStats,
   toppers,
 } from "../data/commerce.js";
 import { images } from "../data/images.js";
@@ -45,82 +45,88 @@ export default function CommerceClasses() {
         <Navbar />
 
         {/* Hero */}
-        <motion.section
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.6 }}
-          className="bg-primary-darkred px-6 md:px-10 lg:px-20 py-16 text-center flex flex-col items-center gap-3"
-        >
-          <span className="text-primary-lightred text-sm font-semibold tracking-wider">
-            {hero.badge || "COMMERCE CLASSES · 11th & 12th (GSEB)"}
-          </span>
-          <h1 className="font-heading font-bold text-3xl lg:text-5xl text-white">
-            {hero.title || "Board Exam Success Starts Here"}
-          </h1>
-          <p className="text-white/80 max-w-xl">
-            {hero.subtitle ||
-              "Focused, exam-oriented coaching in Accounts, Economics, OCM, and Statistics — built around the GSEB board syllabus."}
-          </p>
-        </motion.section>
+        <PageHero
+          badge={hero.badge || "COMMERCE CLASSES · 11th & 12th (GSEB)"}
+          title={hero.title || "Board Exam Success Starts Here"}
+          subtitle={
+            hero.subtitle ||
+            "Focused, exam-oriented coaching in Accounts, Economics, OCM, and Statistics — built around the GSEB board syllabus."
+          }
+        />
 
         {/* Result stat strip */}
-        <section className="bg-primary-red px-4 sm:px-6 md:px-10 lg:px-20 py-8 sm:py-10">
-          <div className="max-w-[1280px] mx-auto grid grid-cols-2 sm:flex sm:flex-wrap justify-around gap-5 sm:gap-8 text-center">
+        <section className="relative overflow-hidden bg-gradient-to-r from-primary-red via-[#C21620] to-primary-darkred px-4 sm:px-6 md:px-10 lg:px-20 py-9 sm:py-12">
+          <div aria-hidden="true" className="absolute inset-0 bg-dot-grid-light opacity-35 pointer-events-none" />
+          <div className="relative z-10 max-w-[1280px] mx-auto grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-7 text-center">
             {stats.map((st, i) => (
-              <Reveal key={st.label || i} delay={i * 0.1}>
+              <Reveal
+                key={st.label || i}
+                delay={i * 0.08}
+                className="rounded-lg bg-white/10 backdrop-blur-md border border-white/15 px-5 py-5"
+              >
                 <AnimatedCounter
                   value={st.value || "98%"}
-                  className="font-heading font-bold text-4xl text-white block"
+                  className="font-heading font-bold text-3xl sm:text-4xl text-white block"
                 />
-                <div className="text-white/80 text-sm mt-1">{st.label}</div>
+                <div className="text-white/85 text-xs sm:text-sm mt-1.5 font-medium">{st.label}</div>
               </Reveal>
             ))}
           </div>
         </section>
 
         {/* Batches */}
-        <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
+        <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28 bg-white">
           <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-10 sm:gap-14">
-            <Reveal className="text-center flex flex-col gap-3 sm:gap-4">
-              <span className="text-primary-red text-xs sm:text-sm font-semibold tracking-wider">
+            <Reveal className="text-center flex flex-col gap-3 sm:gap-4 items-center">
+              <span className="inline-block bg-primary-lightred text-primary-red text-xs sm:text-sm font-semibold tracking-wider px-3.5 py-1 rounded-pill">
                 BATCHES
               </span>
-              <h2 className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl">
+              <TextReveal as="h2" className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl">
                 Choose Your Batch
-              </h2>
+              </TextReveal>
             </Reveal>
 
             <Stagger className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8 w-full">
               {batches.map((batch) => {
                 const subList = Array.isArray(batch.subjects)
                   ? batch.subjects
-                  : (batch.subjectsText || "").split(",").map((s) => s.trim()).filter(Boolean);
+                  : (batch.subjectsText || "")
+                      .split(",")
+                      .map((s) => s.trim())
+                      .filter(Boolean);
 
-                const timingsList = Array.isArray(batch.timings) && batch.timings.length > 0
-                  ? batch.timings
-                  : (batch.timingsText
-                      ? batch.timingsText.split("\n").map((t) => t.trim()).filter(Boolean)
-                      : (batch.timing
-                          ? batch.timing.split("|").map((t) => t.trim()).filter(Boolean)
-                          : [
-                              "Morning: 7:00 AM – 9:00 AM",
-                              "Afternoon: 12:00 PM – 2:00 PM",
-                              "Evening: 5:00 PM – 7:00 PM",
-                            ]));
+                const timingsList =
+                  Array.isArray(batch.timings) && batch.timings.length > 0
+                    ? batch.timings
+                    : batch.timingsText
+                    ? batch.timingsText
+                        .split("\n")
+                        .map((t) => t.trim())
+                        .filter(Boolean)
+                    : batch.timing
+                    ? batch.timing
+                        .split("|")
+                        .map((t) => t.trim())
+                        .filter(Boolean)
+                    : [
+                        "Morning: 7:00 AM – 9:00 AM",
+                        "Afternoon: 12:00 PM – 2:00 PM",
+                        "Evening: 5:00 PM – 7:00 PM",
+                      ];
 
                 return (
                   <StaggerItem key={batch.id || batch.name}>
                     <motion.div
-                      whileHover={{ y: -6 }}
-                      transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                      className="bg-surface-soft rounded-lg shadow-card hover:shadow-soft p-5 sm:p-8 flex flex-col gap-5 h-full"
+                      whileHover={{ y: -7 }}
+                      transition={{ type: "spring", stiffness: 280, damping: 20 }}
+                      className="group bg-surface-soft/80 hover:bg-white rounded-lg border border-surface-border hover:border-primary-red/30 shadow-card hover:shadow-elevated p-6 sm:p-8 flex flex-col gap-5 h-full transition-colors duration-300"
                     >
                       <div className="flex items-start justify-between gap-4">
                         <div>
-                          <span className="text-primary-red text-xs font-semibold tracking-wide">
-                            {(batch.tagline || "").toUpperCase()}
+                          <span className="text-primary-red text-xs font-semibold tracking-wide uppercase">
+                            {batch.tagline || ""}
                           </span>
-                          <h3 className="font-heading font-bold text-2xl text-text-heading mt-1">
+                          <h3 className="font-heading font-bold text-2xl text-text-heading mt-1 group-hover:text-primary-red transition-colors">
                             {batch.name}
                           </h3>
                         </div>
@@ -130,13 +136,13 @@ export default function CommerceClasses() {
                         {subList.map((s) => (
                           <span
                             key={s}
-                            className="text-[12px] font-medium text-text-muted bg-white rounded-pill px-3 py-1.5 border border-surface-border"
+                            className="text-[12px] font-medium text-text-heading bg-white rounded-pill px-3 py-1.5 border border-surface-border"
                           >
                             {s}
                           </span>
                         ))}
                       </div>
-                      <div className="pt-3 border-t border-surface-border flex flex-col gap-2">
+                      <div className="pt-3 border-t border-surface-border flex flex-col gap-2 mt-auto">
                         <div className="text-xs font-semibold text-text-muted uppercase tracking-wider">
                           Daily Batch Timings (Choose Any Slot)
                         </div>
@@ -144,7 +150,7 @@ export default function CommerceClasses() {
                           {timingsList.map((t) => (
                             <div
                               key={t}
-                              className="bg-white border border-surface-border rounded-md px-2.5 py-2 text-center text-xs font-semibold text-text-heading shadow-xs flex items-center justify-center gap-1.5"
+                              className="bg-white border border-surface-border rounded-sm px-2.5 py-2 text-center text-xs font-semibold text-text-heading shadow-2xs flex items-center justify-center gap-1.5"
                             >
                               <span className="w-1.5 h-1.5 rounded-full bg-status-success flex-shrink-0" />
                               <span>{t}</span>
@@ -169,36 +175,41 @@ export default function CommerceClasses() {
         </section>
 
         {/* Toppers */}
-        <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
-          <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-14">
-            <Reveal className="text-center flex flex-col gap-4">
-              <span className="text-primary-red text-sm font-semibold tracking-wider">
+        <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28 border-y border-surface-border/70">
+          <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-12 sm:gap-14">
+            <Reveal className="text-center flex flex-col gap-3 items-center">
+              <span className="inline-block bg-primary-lightred text-primary-red text-xs sm:text-sm font-semibold tracking-wider px-3.5 py-1 rounded-pill">
                 BOARD TOPPERS
               </span>
-              <h2 className="font-heading font-bold text-3xl lg:text-4xl">
+              <TextReveal as="h2" className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl">
                 Proud of Every Percentage Point
-              </h2>
+              </TextReveal>
               <p className="text-text-muted text-sm max-w-lg mx-auto">
                 Real student achievements and GSEB board results from Shreeji Commerce Classes.
               </p>
             </Reveal>
             <Stagger className="grid grid-cols-1 sm:grid-cols-3 gap-7 w-full">
-              {toppersList.map((t) => (
-                <StaggerItem key={t.name}>
+              {toppersList.map((t, idx) => (
+                <StaggerItem key={t.name + idx}>
                   <motion.div
-                    whileHover={{ y: -6 }}
-                    transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                    className="bg-white rounded-lg shadow-card hover:shadow-soft p-7 flex flex-col items-center text-center gap-2 h-full"
+                    whileHover={{ y: -7 }}
+                    transition={{ type: "spring", stiffness: 280, damping: 20 }}
+                    className="group relative bg-white rounded-lg border border-surface-border hover:border-status-gold/60 shadow-card hover:shadow-elevated p-7 flex flex-col items-center text-center gap-2.5 h-full transition-colors duration-300"
                   >
-                    <img
-                      src={t.image || images.toppers[t.name] || `https://picsum.photos/seed/${t.name}/300/300`}
-                      alt={t.name}
-                      className="w-20 h-20 rounded-full object-cover mb-2"
-                    />
-                    <span className="font-heading font-bold text-2xl text-primary-red">
+                    <div className="relative w-24 h-24 rounded-full overflow-hidden ring-4 ring-amber-100 group-hover:ring-status-gold/60 transition-all mb-2">
+                      <img
+                        src={t.image || images.toppers[t.name] || `https://picsum.photos/seed/${t.name}/300/300`}
+                        alt={t.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+                      />
+                    </div>
+                    <span className="inline-block bg-primary-lightred text-primary-red font-heading font-bold text-xl px-4 py-1 rounded-pill">
                       {t.percentage}
                     </span>
-                    <span className="font-semibold text-text-heading">{t.name}</span>
+                    <span className="font-heading font-semibold text-base text-text-heading mt-1">
+                      {t.name}
+                    </span>
                     <span className="text-xs text-text-muted">{t.batch}</span>
                   </motion.div>
                 </StaggerItem>
@@ -208,32 +219,39 @@ export default function CommerceClasses() {
         </section>
 
         {/* Faculty */}
-        <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28">
-          <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-14">
-            <Reveal className="text-center flex flex-col gap-4">
-              <span className="text-primary-red text-sm font-semibold tracking-wider">
+        <section className="px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20 lg:py-28 bg-white">
+          <div className="max-w-[1280px] mx-auto flex flex-col items-center gap-12 sm:gap-14">
+            <Reveal className="text-center flex flex-col gap-3 items-center">
+              <span className="inline-block bg-primary-lightred text-primary-red text-xs sm:text-sm font-semibold tracking-wider px-3.5 py-1 rounded-pill">
                 SUBJECT FACULTY
               </span>
-              <h2 className="font-heading font-bold text-3xl lg:text-4xl">
+              <TextReveal as="h2" className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl">
                 Learn From Subject Specialists
-              </h2>
+              </TextReveal>
             </Reveal>
             <Stagger className="grid grid-cols-1 sm:grid-cols-3 gap-7 w-full">
               {faculty.map((f) => (
                 <StaggerItem key={f.name}>
                   <motion.div
-                    whileHover={{ y: -6 }}
-                    transition={{ type: "spring", stiffness: 300, damping: 20 }}
-                    className="bg-surface-soft rounded-lg p-7 flex flex-col items-center text-center gap-1 h-full"
+                    whileHover={{ y: -7 }}
+                    transition={{ type: "spring", stiffness: 280, damping: 20 }}
+                    className="group bg-surface-soft hover:bg-white rounded-lg border border-surface-border hover:border-primary-red/30 shadow-card hover:shadow-elevated p-7 flex flex-col items-center text-center gap-1.5 h-full transition-colors duration-300"
                   >
-                    <img
-                      src={f.image || images.commerceFaculty[f.name] || `https://picsum.photos/seed/${f.name}/300/300`}
-                      alt={f.name}
-                      className="w-[88px] h-[88px] rounded-full object-cover mb-3.5"
-                    />
-                    <div className="font-heading font-semibold text-[17px]">{f.name}</div>
-                    <div className="text-[13px] text-primary-red">{f.subject}</div>
-                    <div className="text-xs text-text-muted">{f.tag}</div>
+                    <div className="w-[92px] h-[92px] rounded-full overflow-hidden ring-4 ring-white shadow-card group-hover:ring-primary-lightred transition-all mb-3.5">
+                      <img
+                        src={f.image || images.commerceFaculty[f.name] || `https://picsum.photos/seed/${f.name}/300/300`}
+                        alt={f.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+                      />
+                    </div>
+                    <div className="font-heading font-semibold text-[17px] text-text-heading group-hover:text-primary-red transition-colors">
+                      {f.name}
+                    </div>
+                    <div className="text-[13px] font-medium text-primary-red">{f.subject}</div>
+                    <div className="text-xs text-text-muted bg-white px-3 py-1 rounded-pill border border-surface-border mt-2">
+                      {f.tag}
+                    </div>
                   </motion.div>
                 </StaggerItem>
               ))}
@@ -242,23 +260,28 @@ export default function CommerceClasses() {
         </section>
 
         {/* What's included */}
-        <section className="bg-primary-darkred px-4 sm:px-6 md:px-10 lg:px-20 py-14 sm:py-20">
-          <div className="max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-10 lg:gap-16">
+        <section className="relative overflow-hidden bg-gradient-to-br from-[#4D0408] via-primary-darkred to-[#2C0204] px-4 sm:px-6 md:px-10 lg:px-20 py-16 sm:py-20">
+          <div aria-hidden="true" className="absolute inset-0 bg-dot-grid-light opacity-35 pointer-events-none" />
+          <div className="relative z-10 max-w-[1280px] mx-auto flex flex-col lg:flex-row items-center gap-10 lg:gap-16">
             <Reveal className="flex-1 flex flex-col gap-5">
-              <span className="text-primary-lightred text-sm font-semibold tracking-wider">
+              <span className="self-start inline-block bg-white/10 border border-white/15 text-primary-lightred text-xs sm:text-sm font-semibold tracking-wider px-3.5 py-1 rounded-pill">
                 {whatsIncluded.badge || "WHAT'S INCLUDED"}
               </span>
-              <h2 className="font-heading font-bold text-3xl lg:text-4xl text-white">
+              <TextReveal as="h2" className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl text-white">
                 {whatsIncluded.title || "Everything Needed for Board Success"}
-              </h2>
+              </TextReveal>
             </Reveal>
             <Stagger className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-5 w-full">
               {(whatsIncluded.items || []).map(([title, desc]) => (
                 <StaggerItem key={title}>
-                  <div className="bg-white/10 rounded-md p-5 flex flex-col gap-1.5 h-full">
+                  <motion.div
+                    whileHover={{ y: -4, scale: 1.02 }}
+                    transition={{ type: "spring", stiffness: 300, damping: 18 }}
+                    className="bg-white/10 backdrop-blur-md border border-white/15 rounded-md p-6 flex flex-col gap-2 h-full shadow-card hover:bg-white/15 transition-colors"
+                  >
                     <div className="font-heading font-semibold text-white">{title}</div>
-                    <div className="text-[13px] text-white/70">{desc}</div>
-                  </div>
+                    <div className="text-[13px] text-white/75 leading-relaxed">{desc}</div>
+                  </motion.div>
                 </StaggerItem>
               ))}
             </Stagger>
@@ -268,11 +291,11 @@ export default function CommerceClasses() {
         {/* CTA */}
         <Reveal
           as="section"
-          className="px-6 md:px-10 lg:px-20 py-20 text-center flex flex-col items-center gap-7"
+          className="px-6 md:px-10 lg:px-20 py-20 text-center flex flex-col items-center gap-7 bg-white"
         >
-          <h2 className="font-heading font-bold text-3xl lg:text-4xl">
+          <TextReveal as="h2" className="font-heading font-bold text-3xl lg:text-4xl">
             Ready to Start Your Board Prep?
-          </h2>
+          </TextReveal>
           <Button as={Link} to="/register/commerce" variant="primary" size="lg">
             Register for Commerce Classes
           </Button>

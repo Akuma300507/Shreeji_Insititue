@@ -31,17 +31,29 @@ export default function AdminLogin() {
     <PageTransition>
       <div>
         <Navbar />
-        <section className="bg-surface-soft min-h-[75vh] flex items-center justify-center px-4 sm:px-6 py-12 sm:py-16">
+        <section className="relative overflow-hidden bg-surface-soft bg-dot-grid min-h-[78vh] flex items-center justify-center px-4 sm:px-6 py-12 sm:py-16">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full bg-primary-darkred/15 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-primary-red/10 blur-3xl"
+          />
           <motion.form
             onSubmit={handleSubmit}
             autoComplete="off"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ opacity: 0, y: 20, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-            className="bg-white rounded-lg shadow-elevated p-6 sm:p-8 md:p-10 max-w-md w-full flex flex-col gap-5 border border-surface-border"
+            className="relative overflow-hidden bg-white rounded-2xl shadow-elevated p-6 sm:p-8 md:p-10 max-w-md w-full flex flex-col gap-5 border border-surface-border"
           >
-            <div className="text-center flex flex-col gap-2 mb-2">
-              <span className="inline-flex items-center justify-center gap-1.5 self-center bg-primary-darkred text-white text-xs font-semibold tracking-wider rounded-pill px-3 py-1">
+            <div
+              aria-hidden="true"
+              className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-primary-darkred via-primary-red to-status-gold"
+            />
+            <div className="text-center flex flex-col gap-2 mb-2 pt-1">
+              <span className="inline-flex items-center justify-center gap-1.5 self-center bg-gradient-to-r from-primary-darkred to-primary-red text-white text-xs font-semibold tracking-wider rounded-pill px-3.5 py-1 shadow-sm">
                 🛡️ ADMIN CONTROL PANEL
               </span>
               <h1 className="font-heading font-bold text-2xl text-text-heading">

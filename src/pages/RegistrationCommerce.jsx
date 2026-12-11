@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import Navbar from "../components/Navbar.jsx";
 import Button from "../components/Button.jsx";
 import Reveal from "../components/Reveal.jsx";
+import PageHero from "../components/PageHero.jsx";
 import PageTransition from "../components/PageTransition.jsx";
 import FormField from "../components/form/FormField.jsx";
 import FormSelect from "../components/form/FormSelect.jsx";
@@ -256,23 +257,17 @@ export default function RegistrationCommerce() {
       <div>
         <Navbar />
 
-        <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 pt-10 sm:pt-16 pb-4 text-center flex flex-col items-center gap-3">
-          <span className="text-primary-red text-xs sm:text-sm font-semibold tracking-wider">
-            📘 COMMERCE CLASSES · INSTANT ADMISSION &amp; REGISTRATION
-          </span>
-          <h1 className="font-heading font-bold text-2xl sm:text-3xl lg:text-4xl text-text-heading">
-            Register for Commerce Classes
-          </h1>
-          <p className="text-text-muted text-sm sm:text-[15px] max-w-xl">
-            Fill in your details below. Your Student Portal account, Official Roll Number, and Class Enrollment will be created automatically.
-          </p>
-        </section>
+        <PageHero
+          badge="📘 COMMERCE CLASSES · INSTANT ADMISSION & REGISTRATION"
+          title="Register for Commerce Classes"
+          subtitle="Fill in your details below. Your Student Portal account, Official Roll Number, and Class Enrollment will be created automatically."
+        />
 
-        <section className="bg-surface-soft px-4 sm:px-6 md:px-10 lg:px-20 py-8 sm:py-16 flex justify-center">
+        <section className="bg-surface-soft bg-dot-grid px-4 sm:px-6 md:px-10 lg:px-20 py-10 sm:py-16 flex justify-center">
           <Reveal
             as="form"
             onSubmit={handleSubmit}
-            className="bg-white rounded-lg shadow-elevated p-5 sm:p-8 md:p-12 max-w-[920px] w-full flex flex-col gap-7 sm:gap-9"
+            className="bg-white rounded-2xl shadow-elevated border border-surface-border p-5 sm:p-8 md:p-12 max-w-[920px] w-full flex flex-col gap-7 sm:gap-9"
           >
             {/* 1. Personal Information */}
             <div className="flex flex-col gap-5">

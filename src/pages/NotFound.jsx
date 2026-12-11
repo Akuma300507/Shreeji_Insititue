@@ -8,17 +8,18 @@ import PageTransition from "../components/PageTransition.jsx";
 export default function NotFound() {
   return (
     <PageTransition>
-      <div className="min-h-screen flex flex-col justify-between bg-surface-soft">
+      <div className="min-h-screen flex flex-col justify-between bg-surface-soft relative overflow-hidden">
         <Navbar />
+        <div aria-hidden="true" className="absolute inset-0 bg-dot-grid opacity-45 pointer-events-none" />
 
-        <main className="flex-1 flex items-center justify-center px-6 py-20">
+        <main className="relative z-10 flex-1 flex items-center justify-center px-6 py-20">
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 16 }}
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-            className="max-w-md w-full bg-white rounded-2xl p-8 sm:p-10 border border-surface-border shadow-elevated text-center space-y-6"
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="max-w-md w-full bg-white rounded-lg p-8 sm:p-10 border border-surface-border shadow-elevated text-center space-y-6"
           >
-            <div className="w-16 h-16 rounded-2xl bg-primary-lightred text-primary-red mx-auto flex items-center justify-center text-3xl font-extrabold shadow-xs">
+            <div className="w-16 h-16 rounded-md bg-gradient-to-br from-primary-red to-primary-darkred text-white mx-auto flex items-center justify-center text-2xl font-heading font-extrabold shadow-soft">
               404
             </div>
 

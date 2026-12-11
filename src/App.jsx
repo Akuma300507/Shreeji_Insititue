@@ -1,6 +1,7 @@
 import React from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, MotionConfig } from "framer-motion";
+import { ScrollProgress } from "./components/Reveal.jsx";
 
 import Home from "./pages/Home.jsx";
 import About from "./pages/About.jsx";
@@ -58,9 +59,11 @@ export default function App() {
     location.pathname.startsWith("/admin");
 
   return (
-    <DeviceSessionProvider>
-      <AnimatePresence mode="wait">
-        <Routes location={location} key={location.pathname}>
+    <MotionConfig reducedMotion="user">
+      <DeviceSessionProvider>
+        {!inPortal && <ScrollProgress />}
+        <AnimatePresence mode="wait">
+          <Routes location={location} key={location.pathname}>
           {/* Public marketing site */}
           <Route path="/" element={<Home />} />
           <Route path="/about" element={<About />} />
@@ -136,9 +139,10 @@ export default function App() {
 
           {/* Catch-all 404 Route */}
           <Route path="*" element={<NotFound />} />
-        </Routes>
-      </AnimatePresence>
-      {!inPortal && <WhatsAppFloat />}
-    </DeviceSessionProvider>
+          </Routes>
+        </AnimatePresence>
+        {!inPortal && <WhatsAppFloat />}
+      </DeviceSessionProvider>
+    </MotionConfig>
   );
 }

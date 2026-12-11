@@ -163,7 +163,7 @@ export default function StudentCourse() {
                   )}
                 </div>
                 <p className="text-xs text-text-muted mt-2">
-                  Installments and personal payment history are available in the{" "}
+                  Installments and fee status are available in the{" "}
                   <Link to="/student/fees" className="text-primary-red hover:underline font-semibold">
                     Fee Details
                   </Link>{" "}

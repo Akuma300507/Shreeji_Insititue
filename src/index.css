@@ -2,6 +2,16 @@
 @tailwind components;
 @tailwind utilities;
 
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 html,
 body {
   overflow-x: clip;
@@ -9,11 +19,27 @@ body {
 }
 
 body {
-  @apply font-body text-text-body bg-surface-white antialiased;
+  @apply font-body text-text-body bg-surface-white antialiased selection:bg-primary-lightred selection:text-primary-red;
 }
 
 h1, h2, h3, h4 {
   @apply font-heading text-text-heading;
+}
+
+.bg-dot-grid {
+  background-image: radial-gradient(rgba(180, 19, 28, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.bg-dot-grid-light {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.glass-surface {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 @media print {

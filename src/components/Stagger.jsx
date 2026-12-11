@@ -1,19 +1,13 @@
 import React from "react";
 import { motion } from "framer-motion";
 
-const containerVariants = {
-  hidden: {},
-  show: {
-    transition: { staggerChildren: 0.1, delayChildren: 0.05 },
-  },
-};
-
 export const itemVariants = {
-  hidden: { opacity: 0, y: 24 },
+  hidden: { opacity: 0, y: 24, scale: 0.98 },
   show: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] },
+    scale: 1,
+    transition: { duration: 0.52, ease: [0.22, 1, 0.36, 1] },
   },
 };
 
@@ -21,14 +15,24 @@ export const itemVariants = {
  * Wrap a grid/list with <Stagger>, and wrap each child with <StaggerItem>.
  * Children animate in one-by-one as the container scrolls into view.
  */
-export function Stagger({ children, className = "" }) {
+export function Stagger({
+  children,
+  className = "",
+  stagger = 0.08,
+  delayChildren = 0.04,
+}) {
   return (
     <motion.div
       className={className}
-      variants={containerVariants}
+      variants={{
+        hidden: {},
+        show: {
+          transition: { staggerChildren: stagger, delayChildren },
+        },
+      }}
       initial="hidden"
       whileInView="show"
-      viewport={{ once: true, amount: 0.15 }}
+      viewport={{ once: true, amount: 0.12 }}
     >
       {children}
     </motion.div>
